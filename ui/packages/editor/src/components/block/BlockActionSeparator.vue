@@ -1,10 +1,26 @@
+<script lang="ts" setup>
+import { computed } from "vue";
+import type { BubbleItemComponentProps } from "@/types";
+
+const props = defineProps<BubbleItemComponentProps>();
+
+const visible = computed(() => {
+  if (!props.visible) {
+    return true;
+  }
+  return props.editor && props.visible?.({ editor: props.editor });
+});
+</script>
+
 <template>
-  <div class="editor-block__actions-separator"></div>
+  <div v-if="visible" class="editor-block__actions-separator"></div>
 </template>
 
 <style>
+@reference "../../styles/tailwind.css";
+
 .editor-block__actions-separator {
-  @apply mx-1.5 h-5 bg-slate-200;
+  @apply bg-border mx-1.5 h-5;
   width: 1px;
 }
 </style>

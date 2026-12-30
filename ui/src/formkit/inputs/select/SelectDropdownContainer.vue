@@ -1,17 +1,16 @@
 <script lang="ts" setup>
-import { i18n } from "@/locales";
 import { VEmpty, VLoading } from "@halo-dev/components";
 import { useTimeout } from "@vueuse/shared";
 import { computed, watch } from "vue";
+import { i18n } from "@/locales";
+import { isSelectOptionMatched } from "./option-utils";
 import SelectOption from "./SelectOption.vue";
+import type { SelectOption as SelectOptionType } from "./types";
 
 const props = defineProps<{
-  options?: Array<Record<string, unknown> & { label: string; value: string }>;
+  options?: SelectOptionType[];
   keyword?: string;
-  selectedOptions?: Array<{
-    label: string;
-    value: string;
-  }>;
+  selectedOptions?: SelectOptionType[];
   multiple: boolean;
   loading: boolean;
   nextLoading: boolean;
@@ -21,10 +20,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (
-    event: "selected",
-    value: Record<string, unknown> & { label: string; value: string }
-  ): void;
   (event: "loadMore"): void;
 }>();
 
@@ -42,14 +37,9 @@ const filterOptions = computed(() => {
     return props.options;
   }
 
-  const options = props.options.filter((option) => {
-    if (option.label) {
-      return option.label
-        .toLocaleLowerCase()
-        .includes(keyword.toLocaleLowerCase());
-    }
-    return false;
-  });
+  const options = props.options.filter((option) =>
+    isSelectOptionMatched(option, keyword)
+  );
 
   if (props.allowCreate) {
     const hasKeyword = options.some((option) => {
@@ -92,14 +82,20 @@ const handleLoadMore = () => {
     </div>
     <div v-else-if="filterOptions && filterOptions.length > 0">
       <SelectOption
-        v-bind="$props"
         :options="filterOptions"
-        @selected="(option) => emit('selected', option)"
+        :selected-options="selectedOptions"
+        :multiple="multiple"
+        :max-count="maxCount"
+        :next-loading="nextLoading"
         @load-more="handleLoadMore"
       ></SelectOption>
     </div>
     <div v-else>
-      <VEmpty :title="i18n.global.t('core.formkit.select.no_data')"></VEmpty>
+      <VEmpty
+        :title="i18n.global.t('core.formkit.select.no_data')"
+        :show-image="false"
+        size="sm"
+      ></VEmpty>
     </div>
   </div>
 </template>

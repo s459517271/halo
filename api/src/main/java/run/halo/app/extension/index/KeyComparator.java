@@ -1,9 +1,10 @@
 package run.halo.app.extension.index;
 
 import java.util.Comparator;
-import org.springframework.lang.Nullable;
+import org.jspecify.annotations.Nullable;
 
-public class KeyComparator implements Comparator<String> {
+@Deprecated(forRemoval = true, since = "2.22.0")
+class KeyComparator implements Comparator<String> {
     public static final KeyComparator INSTANCE = new KeyComparator();
 
     @Override
@@ -101,8 +102,7 @@ public class KeyComparator implements Comparator<String> {
         return compareFractionalPart(a, b, pointA + 1, pointB + 1);
     }
 
-    private int compareIntegerPart(String a, String b, int startA, int startB, int pointA,
-        int pointB) {
+    private int compareIntegerPart(String a, String b, int startA, int startB, int pointA, int pointB) {
         int i = startA;
         int j = startB;
 
@@ -126,8 +126,7 @@ public class KeyComparator implements Comparator<String> {
     }
 
     private int compareFractionalPart(String a, String b, int i, int j) {
-        while (i < a.length() && j < b.length()
-            && Character.isDigit(a.charAt(i)) && Character.isDigit(b.charAt(j))) {
+        while (i < a.length() && j < b.length() && Character.isDigit(a.charAt(i)) && Character.isDigit(b.charAt(j))) {
             if (a.charAt(i) != b.charAt(j)) {
                 return Character.compare(a.charAt(i), b.charAt(j));
             }
@@ -162,8 +161,7 @@ public class KeyComparator implements Comparator<String> {
     }
 
     private int moveIndexToNextNonDigit(String s, int index) {
-        while (index < s.length() && (Character.isDigit(s.charAt(index))
-            || s.charAt(index) == '.')) {
+        while (index < s.length() && (Character.isDigit(s.charAt(index)) || s.charAt(index) == '.')) {
             index++;
         }
         return index;

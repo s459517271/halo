@@ -1,7 +1,6 @@
 <script lang="ts" setup>
-import { usePermission } from "@/utils/permission";
-import type { Menu, MenuItem } from "@halo-dev/api-client";
-import { coreApiClient } from "@halo-dev/api-client";
+import type { Menu, MenuItem, MenuItemTreeNode } from "@halo-dev/api-client";
+import { consoleApiClient, coreApiClient } from "@halo-dev/api-client";
 import {
   Dialog,
   IconAddCircle,
@@ -15,73 +14,113 @@ import {
   VDropdownItem,
   VEmpty,
   VLoading,
+  VPageShell,
   VPageHeader,
   VSpace,
   VStatusDot,
   VTag,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { Draggable } from "@he-tree/vue";
 import "@he-tree/vue/style/default.css";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
+import { cloneDeep } from "es-toolkit";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import MenuEditingModal from "./components/MenuEditingModal.vue";
 import MenuItemEditingModal from "./components/MenuItemEditingModal.vue";
-import MenuList from "./components/MenuList.vue";
-import type { MenuTreeItem } from "./utils";
+import MenuOperations from "./components/MenuOperations.vue";
+import MenuSwitcher from "./components/MenuSwitcher.vue";
+import { useMenus } from "./composables/useMenus";
 import {
-  buildMenuItemsTree,
-  convertMenuTreeItemToMenuItem,
-  convertTreeToMenuItems,
-  getChildrenNames,
-  resetMenuItemsTreePriority,
+  buildMenuItemPositionRequest,
+  flattenMenuItemTreeNodes,
+  getMenuItemTreeNodeChildrenNames,
 } from "./utils";
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
-const { currentUserHasPermission } = usePermission();
 
-const menuTreeItems = ref<MenuTreeItem[]>([] as MenuTreeItem[]);
+const menuTreeItems = ref<MenuItemTreeNode[]>([]);
+const previousMenuTreeItems = ref<MenuItemTreeNode[]>([]);
 const selectedMenu = ref<Menu>();
 const selectedMenuItem = ref<MenuItem>();
 const selectedParentMenuItem = ref<MenuItem>();
 const menuItemEditingModal = ref();
 
 const {
-  data: menuItems,
-  isLoading,
+  menus,
+  isLoading: isMenusLoading,
+  refetch: refetchMenus,
+  menuItemCounts,
+  primaryMenuName,
+  selectedMenuToUpdate,
+  menuEditingModal,
+  handleSelect: handleSelectMenu,
+  handleCloneMenu,
+  handleDeleteMenu,
+  handleOpenEditingModal: handleOpenMenuEditingModal,
+  handleSetPrimaryMenu,
+} = useMenus(selectedMenu);
+
+const handleEditSelectedMenu = () => {
+  if (selectedMenu.value) {
+    handleOpenMenuEditingModal(selectedMenu.value);
+  }
+};
+
+const handleCloneSelectedMenu = () => {
+  if (selectedMenu.value) {
+    handleCloneMenu(selectedMenu.value);
+  }
+};
+
+const handleDeleteSelectedMenu = () => {
+  if (selectedMenu.value) {
+    handleDeleteMenu(selectedMenu.value);
+  }
+};
+
+const handleSetPrimarySelectedMenu = () => {
+  if (selectedMenu.value) {
+    handleSetPrimaryMenu(selectedMenu.value);
+  }
+};
+
+const {
+  data: menuItemTree,
+  isLoading: isMenuTreeLoading,
   refetch,
-} = useQuery<MenuItem[]>({
-  queryKey: ["menu-items", selectedMenu],
+} = useQuery<MenuItemTreeNode[]>({
+  queryKey: ["menu-item-tree", selectedMenu],
   queryFn: async () => {
-    if (!selectedMenu.value?.spec.menuItems) {
+    const menuName = selectedMenu.value?.metadata.name;
+    if (!menuName) {
       return [];
     }
 
-    const menuItemNames = selectedMenu.value.spec.menuItems.filter(Boolean);
-    const { data } = await coreApiClient.menuItem.listMenuItem({
-      page: 0,
-      size: 0,
-      fieldSelector: [`name=(${menuItemNames.join(",")})`],
+    const { data } = await consoleApiClient.menuItem.listMenuItemTree({
+      menuName,
     });
-
-    return data.items;
+    return data;
   },
   onSuccess(data) {
-    menuTreeItems.value = buildMenuItemsTree(data);
+    menuTreeItems.value = data;
+    previousMenuTreeItems.value = cloneDeep(data);
   },
   refetchInterval(data) {
-    const deletingMenuItems = data?.filter(
-      (menuItem) => !!menuItem.metadata.deletionTimestamp
+    const deletingMenuItems = flattenMenuItemTreeNodes(data || []).filter(
+      (node) => !!node.menuItem.metadata.deletionTimestamp
     );
     return deletingMenuItems?.length ? 1000 : false;
   },
   enabled: computed(() => !!selectedMenu.value),
 });
 
-const handleOpenEditingModal = (menuItem: MenuTreeItem) => {
+const handleOpenEditingModal = (node: MenuItemTreeNode) => {
   coreApiClient.menuItem
     .getMenuItem({
-      name: menuItem.metadata.name,
+      name: node.menuItem.metadata.name,
     })
     .then((response) => {
       selectedMenuItem.value = response.data;
@@ -89,8 +128,8 @@ const handleOpenEditingModal = (menuItem: MenuTreeItem) => {
     });
 };
 
-const handleOpenCreateByParentModal = (menuItem: MenuTreeItem) => {
-  selectedParentMenuItem.value = convertMenuTreeItemToMenuItem(menuItem);
+const handleOpenCreateByParentModal = (node: MenuItemTreeNode) => {
+  selectedParentMenuItem.value = node.menuItem;
   menuItemEditingModal.value = true;
 };
 
@@ -100,83 +139,82 @@ const onMenuItemEditingModalClose = () => {
   menuItemEditingModal.value = false;
 };
 
-const onMenuItemSaved = async (menuItem: MenuItem) => {
+const onMenuItemSaved = async (
+  _menuItem: MenuItem,
+  updatedMenuItemTree?: MenuItemTreeNode[]
+) => {
   if (!selectedMenu.value) {
     return;
   }
 
-  // update menu items
-  await coreApiClient.menu.patchMenu({
-    name: selectedMenu.value.metadata.name,
-    jsonPatchInner: [
-      {
-        op: "add",
-        path: "/spec/menuItems",
-        value: Array.from(
-          new Set([
-            ...(selectedMenu.value.spec.menuItems || []),
-            menuItem.metadata.name,
-          ])
-        ),
-      },
-    ],
-  });
-
+  await queryClient.invalidateQueries({ queryKey: ["menu-item-counts"] });
   await queryClient.invalidateQueries({ queryKey: ["menus"] });
-  await refetch();
-};
-
-const batchUpdating = ref(false);
-
-async function handleUpdateInBatch() {
-  if (batchUpdating.value) {
+  if (updatedMenuItemTree) {
+    queryClient.setQueryData(
+      ["menu-item-tree", selectedMenu],
+      updatedMenuItemTree
+    );
+    menuTreeItems.value = updatedMenuItemTree;
+    previousMenuTreeItems.value = cloneDeep(updatedMenuItemTree);
     return;
   }
 
-  const menuTreeItemsToUpdate = resetMenuItemsTreePriority(menuTreeItems.value);
-  const menuItemsToUpdate = convertTreeToMenuItems(menuTreeItemsToUpdate);
+  await refetch();
+};
+
+const positionUpdating = ref(false);
+
+async function handleUpdatePosition() {
+  if (positionUpdating.value) {
+    return;
+  }
+
+  const selectedMenuName = selectedMenu.value?.metadata.name;
+  if (!selectedMenuName) {
+    return;
+  }
+
+  const positionRequest = buildMenuItemPositionRequest(
+    previousMenuTreeItems.value,
+    menuTreeItems.value
+  );
+  if (!positionRequest) {
+    previousMenuTreeItems.value = cloneDeep(menuTreeItems.value);
+    return;
+  }
+
   try {
-    batchUpdating.value = true;
-    const promises = menuItemsToUpdate.map((menuItem) =>
-      coreApiClient.menuItem.patchMenuItem({
-        name: menuItem.metadata.name,
-        jsonPatchInner: [
-          {
-            op: "add",
-            path: "/spec/priority",
-            value: menuItem.spec.priority || 0,
-          },
-          {
-            op: "add",
-            path: "/spec/children",
-            value: menuItem.spec.children || [],
-          },
-        ],
-      })
-    );
-    await Promise.all(promises);
+    positionUpdating.value = true;
+    const { data } = await consoleApiClient.menuItem.updateMenuItemPosition({
+      name: positionRequest.name,
+      menuItemPositionRequest: {
+        menuName: selectedMenuName,
+        parentName: positionRequest.parentName,
+        beforeName: positionRequest.beforeName,
+      },
+    });
+    menuTreeItems.value = data;
+    previousMenuTreeItems.value = cloneDeep(data);
   } catch (e) {
     console.error("Failed to update menu items", e);
+    await refetch();
   } finally {
     await queryClient.invalidateQueries({ queryKey: ["menus"] });
-    await refetch();
-    batchUpdating.value = false;
+    positionUpdating.value = false;
   }
 }
 
-const handleDelete = async (menuItem: MenuTreeItem) => {
+const handleDelete = async (node: MenuItemTreeNode) => {
   Dialog.info({
     title: t("core.menu.operations.delete_menu_item.title"),
     description: t("core.menu.operations.delete_menu_item.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       await coreApiClient.menuItem.deleteMenuItem({
-        name: menuItem.metadata.name,
+        name: node.menuItem.metadata.name,
       });
 
-      const childrenNames = getChildrenNames(menuItem);
+      const childrenNames = getMenuItemTreeNodeChildrenNames(node);
 
       if (childrenNames.length) {
         const deleteChildrenRequests = childrenNames.map((name) =>
@@ -189,22 +227,7 @@ const handleDelete = async (menuItem: MenuTreeItem) => {
 
       await refetch();
 
-      // update items under menu
-      await coreApiClient.menu.patchMenu({
-        name: selectedMenu.value?.metadata.name as string,
-        jsonPatchInner: [
-          {
-            op: "add",
-            path: "/spec/menuItems",
-            value:
-              selectedMenu.value?.spec.menuItems?.filter(
-                (name) =>
-                  ![menuItem.metadata.name, ...childrenNames].includes(name)
-              ) || [],
-          },
-        ],
-      });
-
+      await queryClient.invalidateQueries({ queryKey: ["menu-item-counts"] });
       await queryClient.invalidateQueries({ queryKey: ["menus"] });
 
       Toast.success(t("core.common.toast.delete_success"));
@@ -223,8 +246,8 @@ const TargetRef = {
   Tag: t("core.menu.menu_item_editing_modal.fields.ref_kind.options.tag"),
 };
 
-function getMenuItemRefDisplayName(menuItem: MenuTreeItem) {
-  const { kind } = menuItem.spec.targetRef || {};
+function getMenuItemRefDisplayName(node: MenuItemTreeNode) {
+  const { kind } = node.menuItem.spec.targetRef || {};
 
   if (kind && TargetRef[kind]) {
     return TargetRef[kind];
@@ -234,170 +257,223 @@ function getMenuItemRefDisplayName(menuItem: MenuTreeItem) {
 }
 </script>
 <template>
+  <MenuEditingModal
+    v-if="menuEditingModal"
+    :menu="selectedMenuToUpdate"
+    @close="menuEditingModal = false"
+    @created="handleSelectMenu"
+  />
   <MenuItemEditingModal
     v-if="menuItemEditingModal && selectedMenu"
     :menu-item="selectedMenuItem"
+    :menu-item-tree="menuItemTree || []"
     :parent-menu-item="selectedParentMenuItem"
     :menu="selectedMenu"
     @close="onMenuItemEditingModalClose"
     @saved="onMenuItemSaved"
   />
-  <VPageHeader :title="$t('core.menu.title')">
-    <template #icon>
-      <IconListSettings />
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.menu.title')">
+        <template #icon>
+          <IconListSettings />
+        </template>
+      </VPageHeader>
     </template>
-  </VPageHeader>
-  <div class="m-0 md:m-4">
-    <div class="flex flex-col gap-4 sm:flex-row">
-      <div class="w-96 flex-none">
-        <MenuList v-model:selected-menu="selectedMenu" />
-      </div>
-      <div class="flex-1">
-        <VCard :body-class="['!p-0']">
-          <template #header>
-            <div class="block w-full bg-gray-50 px-4 py-3">
-              <div
-                class="relative flex flex-col items-start sm:flex-row sm:items-center"
+
+    <VCard v-if="isMenusLoading" flush>
+      <VLoading />
+    </VCard>
+    <VCard v-else-if="!menus?.length" flush>
+      <VEmpty
+        :message="$t('core.menu.empty.message')"
+        :title="$t('core.menu.empty.title')"
+      >
+        <template #actions>
+          <VSpace>
+            <VButton
+              v-permission="['system:menus:manage']"
+              color="primary"
+              @click="handleOpenMenuEditingModal()"
+            >
+              <template #icon>
+                <IconAddCircle />
+              </template>
+              {{ $t("core.menu.operations.create_menu.button") }}
+            </VButton>
+            <VButton size="sm" @click="refetchMenus()">
+              {{ $t("core.common.buttons.refresh") }}
+            </VButton>
+          </VSpace>
+        </template>
+      </VEmpty>
+    </VCard>
+    <VCard v-else flush>
+      <template #toolbar>
+        <div class="flex min-w-0 items-center justify-between gap-2">
+          <div class="flex min-w-0 flex-1 items-center gap-1">
+            <MenuSwitcher
+              :menus="menus"
+              :selected-menu="selectedMenu"
+              :menu-item-counts="menuItemCounts"
+              :primary-menu-name="primaryMenuName"
+              @select="handleSelectMenu"
+              @create="handleOpenMenuEditingModal()"
+            />
+            <MenuOperations
+              v-if="selectedMenu"
+              :menu="selectedMenu"
+              :primary-menu-name="primaryMenuName"
+              @edit="handleEditSelectedMenu"
+              @clone="handleCloneSelectedMenu"
+              @delete="handleDeleteSelectedMenu"
+              @set-primary="handleSetPrimarySelectedMenu"
+            />
+          </div>
+          <VButton
+            v-permission="['system:menus:manage']"
+            color="primary"
+            class="shrink-0"
+            :disabled="!selectedMenu"
+            @click="menuItemEditingModal = true"
+          >
+            <template #icon>
+              <IconAddCircle />
+            </template>
+            <span class="hidden sm:inline!">
+              {{ $t("core.menu.operations.create_menu_item.button") }}
+            </span>
+            <span class="sm:hidden!">{{ $t("core.common.buttons.new") }}</span>
+          </VButton>
+        </div>
+      </template>
+      <VLoading v-if="isMenuTreeLoading" />
+      <VEmpty
+        v-else-if="!selectedMenu"
+        :message="$t('core.menu.select_menu_empty.message')"
+        :title="$t('core.menu.select_menu_empty.title')"
+      />
+      <Transition v-else-if="!menuItemTree?.length" appear name="fade">
+        <VEmpty
+          :message="$t('core.menu.menu_item_empty.message')"
+          :title="$t('core.menu.menu_item_empty.title')"
+        >
+          <template #actions>
+            <VSpace>
+              <VButton
+                v-permission="['system:menus:manage']"
+                color="primary"
+                @click="menuItemEditingModal = true"
               >
-                <div class="flex w-full flex-1 sm:w-auto">
-                  <span class="text-base font-medium">
-                    {{ selectedMenu?.spec.displayName }}
-                  </span>
+                <template #icon>
+                  <IconAddCircle />
+                </template>
+                {{ $t("core.menu.operations.create_menu_item.button") }}
+              </VButton>
+              <VButton @click="refetch()">
+                {{ $t("core.common.buttons.refresh") }}
+              </VButton>
+            </VSpace>
+          </template>
+        </VEmpty>
+      </Transition>
+      <Transition v-else appear name="fade">
+        <Draggable
+          v-model="menuTreeItems"
+          :class="{
+            'cursor-progress opacity-60': positionUpdating,
+          }"
+          :disable-drag="positionUpdating"
+          trigger-class="drag-element"
+          :indent="40"
+          @after-drop="handleUpdatePosition"
+        >
+          <template #default="{ node }">
+            <div
+              class="group hover:bg-surface-hover relative flex w-full items-center justify-between px-4 py-3"
+            >
+              <div class="min-w-0 flex-1 shrink">
+                <div
+                  v-permission="['system:menus:manage']"
+                  class="drag-element bg-surface-muted hover:bg-surface-hover absolute inset-y-0 left-0 hidden w-3.5 cursor-move items-center transition-all group-hover:flex! [@media(hover:none)]:flex!"
+                >
+                  <IconList class="h-3.5 w-3.5" />
                 </div>
-                <div class="mt-4 flex sm:mt-0">
-                  <VSpace>
+                <div class="flex flex-col gap-1">
+                  <div class="inline-flex items-center gap-2">
+                    <span class="text-foreground truncate text-sm font-medium">
+                      {{
+                        node.menuItem.status?.displayName ||
+                        node.menuItem.spec.displayName
+                      }}
+                    </span>
+                    <VTag v-if="getMenuItemRefDisplayName(node)">
+                      {{ getMenuItemRefDisplayName(node) }}
+                    </VTag>
+                  </div>
+                  <a
+                    v-if="node.menuItem.status?.href"
+                    :href="node.menuItem.status?.href"
+                    :title="node.menuItem.status?.href"
+                    target="_blank"
+                    class="text-foreground-muted group-hover:text-foreground max-w-full self-start truncate rounded-xs text-xs"
+                  >
+                    {{ node.menuItem.status?.href }}
+                  </a>
+                </div>
+              </div>
+              <div class="flex flex-none items-center gap-6">
+                <VStatusDot
+                  v-if="node.menuItem.metadata.deletionTimestamp"
+                  :label="$t('core.common.status.deleting')"
+                  color="warning"
+                  animate
+                />
+                <VDropdown v-if="utils.permission.has(['system:menus:manage'])">
+                  <div @click.stop>
                     <VButton
-                      v-permission="['system:menus:manage']"
-                      size="xs"
-                      type="default"
-                      @click="menuItemEditingModal = true"
+                      size="sm"
+                      variant="ghost"
+                      :label="$t('core.common.buttons.more')"
                     >
-                      {{ $t("core.common.buttons.new") }}
+                      <template #icon>
+                        <IconMore />
+                      </template>
                     </VButton>
-                  </VSpace>
-                </div>
+                  </div>
+                  <template #popper>
+                    <VDropdownItem @click="handleOpenEditingModal(node)">
+                      {{ $t("core.common.buttons.edit") }}
+                    </VDropdownItem>
+                    <VDropdownItem @click="handleOpenCreateByParentModal(node)">
+                      {{ $t("core.menu.operations.add_sub_menu_item.button") }}
+                    </VDropdownItem>
+                    <VDropdownItem type="danger" @click="handleDelete(node)">
+                      {{ $t("core.common.buttons.delete") }}
+                    </VDropdownItem>
+                  </template>
+                </VDropdown>
               </div>
             </div>
           </template>
-          <VLoading v-if="isLoading" />
-          <Transition v-else-if="!menuItems?.length" appear name="fade">
-            <VEmpty
-              :message="$t('core.menu.menu_item_empty.message')"
-              :title="$t('core.menu.menu_item_empty.title')"
-            >
-              <template #actions>
-                <VSpace>
-                  <VButton @click="refetch()">
-                    {{ $t("core.common.buttons.refresh") }}
-                  </VButton>
-                  <VButton
-                    v-permission="['system:menus:manage']"
-                    type="secondary"
-                    @click="menuItemEditingModal = true"
-                  >
-                    <template #icon>
-                      <IconAddCircle />
-                    </template>
-                    {{ $t("core.common.buttons.new") }}
-                  </VButton>
-                </VSpace>
-              </template>
-            </VEmpty>
-          </Transition>
-          <Transition v-else appear name="fade">
-            <Draggable
-              v-model="menuTreeItems"
-              :class="{
-                'cursor-progress opacity-60': batchUpdating,
-              }"
-              :disable-drag="batchUpdating"
-              trigger-class="drag-element"
-              :indent="40"
-              @after-drop="handleUpdateInBatch"
-            >
-              <template #default="{ node }">
-                <div
-                  class="group relative flex w-full items-center justify-between px-4 py-3 hover:bg-gray-50"
-                >
-                  <div>
-                    <div
-                      v-permission="['system:menus:manage']"
-                      class="drag-element absolute inset-y-0 left-0 hidden w-3.5 cursor-move items-center bg-gray-100 transition-all hover:bg-gray-200 group-hover:flex"
-                    >
-                      <IconList class="h-3.5 w-3.5" />
-                    </div>
-                    <div class="flex flex-col gap-1">
-                      <div class="inline-flex items-center gap-2">
-                        <span
-                          class="truncate text-sm font-medium text-gray-900"
-                        >
-                          {{ node.status.displayName }}
-                        </span>
-                        <VTag v-if="getMenuItemRefDisplayName(node)">
-                          {{ getMenuItemRefDisplayName(node) }}
-                        </VTag>
-                      </div>
-                      <a
-                        v-if="node.status?.href"
-                        :href="node.status?.href"
-                        :title="node.status?.href"
-                        target="_blank"
-                        class="truncate text-xs text-gray-500 group-hover:text-gray-900"
-                      >
-                        {{ node.status.href }}
-                      </a>
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-6">
-                    <VStatusDot
-                      v-if="node.metadata.deletionTimestamp"
-                      v-tooltip="$t('core.common.status.deleting')"
-                      state="warning"
-                      animate
-                    />
-                    <VDropdown
-                      v-if="currentUserHasPermission(['system:menus:manage'])"
-                    >
-                      <div
-                        class="cursor-pointer rounded p-1 transition-all hover:text-blue-600 group-hover:bg-gray-200/60"
-                        @click.stop
-                      >
-                        <IconMore />
-                      </div>
-                      <template #popper>
-                        <VDropdownItem @click="handleOpenEditingModal(node)">
-                          {{ $t("core.common.buttons.edit") }}
-                        </VDropdownItem>
-                        <VDropdownItem
-                          @click="handleOpenCreateByParentModal(node)"
-                        >
-                          {{
-                            $t("core.menu.operations.add_sub_menu_item.button")
-                          }}
-                        </VDropdownItem>
-                        <VDropdownItem
-                          type="danger"
-                          @click="handleDelete(node)"
-                        >
-                          {{ $t("core.common.buttons.delete") }}
-                        </VDropdownItem>
-                      </template>
-                    </VDropdown>
-                  </div>
-                </div>
-              </template>
-            </Draggable>
-          </Transition>
-        </VCard>
-      </div>
-    </div>
-  </div>
+        </Draggable>
+      </Transition>
+    </VCard>
+  </VPageShell>
 </template>
 <style scoped>
+@reference "../../../../src/styles/tailwind.css";
+
 :deep(.vtlist-inner) {
-  @apply divide-y divide-gray-100;
+  @apply divide-border divide-y;
 }
 :deep(.he-tree-drag-placeholder) {
   height: 60px;
+  border: 1px dashed var(--ui-color-primary);
+  background-color: color-mix(
+    in oklab,
+    var(--ui-color-primary) 12%,
+    transparent
+  );
 }
 </style>

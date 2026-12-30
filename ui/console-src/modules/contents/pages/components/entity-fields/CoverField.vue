@@ -1,7 +1,10 @@
 <script lang="ts" setup>
-import { generateThumbnailUrl } from "@/utils/thumbnail";
-import type { ListedSinglePage } from "@halo-dev/api-client";
+import {
+  GetThumbnailByUriSizeEnum,
+  type ListedSinglePage,
+} from "@halo-dev/api-client";
 import { VEntityField } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 
 withDefaults(
   defineProps<{
@@ -14,10 +17,21 @@ withDefaults(
 <template>
   <VEntityField v-if="singlePage.page.spec.cover">
     <template #description>
-      <div class="aspect-h-2 aspect-w-3 w-20 overflow-hidden rounded-md">
+      <div class="relative aspect-[3/2] w-20 overflow-hidden rounded-md">
         <img
-          class="h-full w-full object-cover"
-          :src="generateThumbnailUrl(singlePage.page.spec.cover, 's')"
+          class="absolute inset-0 size-full object-cover"
+          :src="
+            utils.attachment.getThumbnailUrl(
+              singlePage.page.spec.cover,
+              GetThumbnailByUriSizeEnum.S
+            )
+          "
+          @error="
+            utils.attachment.handleThumbnailError(
+              $event,
+              singlePage.page.spec.cover
+            )
+          "
         />
       </div>
     </template>

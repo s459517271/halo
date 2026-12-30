@@ -1,38 +1,34 @@
 <script lang="ts" setup>
-import HasPermission from "@/components/permission/HasPermission.vue";
-import type {
-  DetailedUser,
-  ReasonTypeNotifierRequest,
-} from "@halo-dev/api-client";
+import type { ReasonTypeNotifierRequest } from "@halo-dev/api-client";
 import { ucApiClient } from "@halo-dev/api-client";
 import { VLoading, VSwitch } from "@halo-dev/components";
+import { stores } from "@halo-dev/ui-shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { cloneDeep } from "lodash-es";
+import { cloneDeep } from "es-toolkit";
+import { storeToRefs } from "pinia";
 import { computed } from "vue";
 
-const props = withDefaults(defineProps<{ user?: DetailedUser }>(), {
-  user: undefined,
-});
+const { currentUser } = storeToRefs(stores.currentUser());
 
 const queryClient = useQueryClient();
 
 const { data, isLoading } = useQuery({
   queryKey: ["notification-preferences"],
   queryFn: async () => {
-    if (!props.user) {
+    if (!currentUser.value) {
       return null;
     }
 
     const { data } =
       await ucApiClient.notification.notification.listUserNotificationPreferences(
         {
-          username: props.user?.user.metadata.name,
+          username: currentUser.value?.user.metadata.name,
         }
       );
 
     return data;
   },
-  enabled: computed(() => !!props.user),
+  enabled: computed(() => !!currentUser.value),
 });
 
 const {
@@ -52,7 +48,7 @@ const {
   }) => {
     const preferences = cloneDeep(data.value);
 
-    if (!props.user || !preferences) {
+    if (!currentUser.value || !preferences) {
       return;
     }
 
@@ -83,7 +79,7 @@ const {
 
     return await ucApiClient.notification.notification.saveUserNotificationPreferences(
       {
-        username: props.user.user.metadata.name,
+        username: currentUser.value.user.metadata.name,
         reasonTypeNotifierCollectionRequest: {
           reasonTypeNotifiers,
         },
@@ -100,12 +96,12 @@ const {
   <VLoading v-if="isLoading" />
 
   <Transition v-else appear name="fade">
-    <div class="box-border h-full w-full overflow-auto rounded-base border">
-      <table class="min-w-full divide-y divide-gray-100">
-        <thead class="bg-gray-50">
+    <div class="rounded-base box-border h-full w-full overflow-auto border">
+      <table class="divide-border min-w-full divide-y">
+        <thead class="bg-surface-subtle">
           <tr>
             <th
-              class="px-4 py-3 text-left text-sm font-semibold text-gray-900 sm:w-96"
+              class="text-foreground px-4 py-3 text-left text-sm font-semibold sm:w-96"
               scope="col"
             >
               {{ $t("core.uc_profile.notification-preferences.fields.type") }}
@@ -114,13 +110,13 @@ const {
               v-for="notifier in data?.notifiers"
               :key="notifier.name"
               scope="col"
-              class="px-4 py-3 text-left text-sm font-semibold text-gray-900"
+              class="text-foreground px-4 py-3 text-left text-sm font-semibold"
             >
               {{ notifier.displayName }}
             </th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-gray-100 bg-white">
+        <tbody class="bg-surface divide-border divide-y">
           <template
             v-for="(reasonType, index) in data?.reasonTypes"
             :key="reasonType.name"
@@ -128,14 +124,14 @@ const {
             <HasPermission :permissions="reasonType.uiPermissions || []">
               <tr>
                 <td
-                  class="whitespace-nowrap px-4 py-3 text-sm font-medium text-gray-900"
+                  class="text-foreground px-4 py-3 text-sm font-medium whitespace-nowrap"
                 >
                   {{ reasonType.displayName }}
                 </td>
                 <td
                   v-for="(notifier, notifierIndex) in data?.notifiers"
                   :key="notifier.name"
-                  class="whitespace-nowrap px-4 py-3 text-sm text-gray-500"
+                  class="text-foreground-muted px-4 py-3 text-sm whitespace-nowrap"
                 >
                   <VSwitch
                     :model-value="data?.stateMatrix?.[index][notifierIndex]"

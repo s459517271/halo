@@ -1,18 +1,36 @@
 <script lang="ts" setup>
-import { VEntityField, VStatusDot } from "@halo-dev/components";
+import {
+  VEntityField,
+  VStatusDot,
+  type StatusDotColor,
+  type StatusDotState,
+} from "@halo-dev/components";
 
 withDefaults(
   defineProps<{
+    /**
+     * @deprecated Use `label`, which the status dot renders as both the
+     * accessible name and the tooltip. Kept for existing extension points.
+     */
     tooltip?: string;
-    state?: "default" | "success" | "warning" | "error";
+    color?: StatusDotColor;
+    /**
+     * @deprecated Use `color` instead. Kept for existing extension points.
+     */
+    state?: StatusDotState;
+    customColor?: string;
     animate?: boolean;
     text?: string;
+    label?: string;
   }>(),
   {
     tooltip: undefined,
-    state: "default",
+    color: undefined,
+    state: undefined,
+    customColor: undefined,
     animate: false,
     text: undefined,
+    label: undefined,
   }
 );
 </script>
@@ -21,10 +39,12 @@ withDefaults(
   <VEntityField>
     <template #description>
       <VStatusDot
-        v-tooltip="tooltip"
+        :color="color ?? (state ? undefined : 'neutral')"
         :state="state"
+        :custom-color="customColor"
         :animate="animate"
         :text="text"
+        :label="label ?? tooltip"
       />
     </template>
   </VEntityField>

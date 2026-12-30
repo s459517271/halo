@@ -2,6 +2,7 @@ import axios, { AxiosInstance } from "axios";
 import QueryString from "qs";
 import {
   AnnotationSettingV1alpha1Api,
+  AnnotationSettingV1AlphaUcApi,
   AttachmentV1alpha1Api,
   AttachmentV1alpha1ConsoleApi,
   AttachmentV1alpha1UcApi,
@@ -9,6 +10,8 @@ import {
   AuthProviderV1alpha1ConsoleApi,
   BackupV1alpha1Api,
   CategoryV1alpha1Api,
+  CategoryV1alpha1ConsoleApi,
+  CategoryV1alpha1PublicApi,
   CommentV1alpha1Api,
   CommentV1alpha1ConsoleApi,
   CommentV1alpha1PublicApi,
@@ -18,10 +21,12 @@ import {
   ExtensionDefinitionV1alpha1Api,
   ExtensionPointDefinitionV1alpha1Api,
   GroupV1alpha1Api,
+  IndexV1alpha1PublicApi,
   IndicesV1alpha1ConsoleApi,
-  LocalThumbnailV1alpha1Api,
   MenuItemV1alpha1Api,
+  MenuItemV1alpha1ConsoleApi,
   MenuV1alpha1Api,
+  MenuV1alpha1ConsoleApi,
   MenuV1alpha1PublicApi,
   MetricsV1alpha1PublicApi,
   MigrationV1alpha1ConsoleApi,
@@ -53,6 +58,7 @@ import {
   SettingV1alpha1Api,
   SinglePageV1alpha1Api,
   SinglePageV1alpha1ConsoleApi,
+  SinglePageV1alpha1PublicApi,
   SnapshotV1alpha1Api,
   SnapshotV1alpha1UcApi,
   SubscriptionV1alpha1Api,
@@ -61,14 +67,19 @@ import {
   SystemV1alpha1PublicApi,
   TagV1alpha1Api,
   TagV1alpha1ConsoleApi,
+  TagV1alpha1PublicApi,
   ThemeV1alpha1Api,
   ThemeV1alpha1ConsoleApi,
-  ThumbnailV1alpha1Api,
   TwoFactorAuthV1alpha1UcApi,
+  UIThemeOverrideV1alpha1Api,
+  UIThemeV1alpha1Api,
+  UIThemeV1alpha1UcApi,
+  UiPluginV1alpha1ConsoleApi,
   UserConnectionV1alpha1Api,
   UserPreferenceV1alpha1UcApi,
   UserV1alpha1Api,
   UserV1alpha1ConsoleApi,
+  UserV1alpha1UcApi,
 } from "../src";
 
 const defaultAxiosInstance = axios.create({
@@ -165,12 +176,6 @@ function createCoreApiClient(axiosInstance: AxiosInstance) {
         baseURL,
         axiosInstance
       ),
-      localThumbnail: new LocalThumbnailV1alpha1Api(
-        undefined,
-        baseURL,
-        axiosInstance
-      ),
-      thumbnail: new ThumbnailV1alpha1Api(undefined, baseURL, axiosInstance),
     },
 
     // plugin.halo.run
@@ -201,6 +206,16 @@ function createCoreApiClient(axiosInstance: AxiosInstance) {
     // theme.halo.run
     theme: {
       theme: new ThemeV1alpha1Api(undefined, baseURL, axiosInstance),
+    },
+
+    // ui.halo.run
+    ui: {
+      theme: new UIThemeV1alpha1Api(undefined, baseURL, axiosInstance),
+      themeOverride: new UIThemeOverrideV1alpha1Api(
+        undefined,
+        baseURL,
+        axiosInstance
+      ),
     },
 
     // notification.halo.run
@@ -277,6 +292,8 @@ function createConsoleApiClient(axiosInstance: AxiosInstance) {
   const baseURL = axiosInstance.defaults.baseURL;
 
   return {
+    menu: new MenuV1alpha1ConsoleApi(undefined, baseURL, axiosInstance),
+    menuItem: new MenuItemV1alpha1ConsoleApi(undefined, baseURL, axiosInstance),
     user: new UserV1alpha1ConsoleApi(undefined, baseURL, axiosInstance),
     system: new SystemV1alpha1ConsoleApi(undefined, baseURL, axiosInstance),
     migration: new MigrationV1alpha1ConsoleApi(
@@ -284,6 +301,7 @@ function createConsoleApiClient(axiosInstance: AxiosInstance) {
       baseURL,
       axiosInstance
     ),
+    uiPlugin: new UiPluginV1alpha1ConsoleApi(undefined, baseURL, axiosInstance),
     storage: {
       attachment: new AttachmentV1alpha1ConsoleApi(
         undefined,
@@ -300,6 +318,11 @@ function createConsoleApiClient(axiosInstance: AxiosInstance) {
       ),
     },
     content: {
+      category: new CategoryV1alpha1ConsoleApi(
+        undefined,
+        baseURL,
+        axiosInstance
+      ),
       comment: new CommentV1alpha1ConsoleApi(undefined, baseURL, axiosInstance),
       reply: new ReplyV1alpha1ConsoleApi(undefined, baseURL, axiosInstance),
       indices: new IndicesV1alpha1ConsoleApi(undefined, baseURL, axiosInstance),
@@ -403,6 +426,17 @@ function createUcApiClient(axiosInstance: AxiosInstance) {
         baseURL,
         axiosInstance
       ),
+      currentUser: new UserV1alpha1UcApi(undefined, baseURL, axiosInstance),
+    },
+    core: {
+      annotationSetting: new AnnotationSettingV1AlphaUcApi(
+        undefined,
+        baseURL,
+        axiosInstance
+      ),
+    },
+    ui: {
+      theme: new UIThemeV1alpha1UcApi(undefined, baseURL, axiosInstance),
     },
   };
 }
@@ -442,9 +476,24 @@ function createPublicApiClient(axiosInstance: AxiosInstance) {
     menu: new MenuV1alpha1PublicApi(undefined, baseURL, axiosInstance),
     stats: new SystemV1alpha1PublicApi(undefined, baseURL, axiosInstance),
     content: {
+      category: new CategoryV1alpha1PublicApi(
+        undefined,
+        baseURL,
+        axiosInstance
+      ),
+      tag: new TagV1alpha1PublicApi(undefined, baseURL, axiosInstance),
+      singlePage: new SinglePageV1alpha1PublicApi(
+        undefined,
+        baseURL,
+        axiosInstance
+      ),
       post: new PostV1alpha1PublicApi(undefined, baseURL, axiosInstance),
+      /**
+       * @deprecated Use comment instead
+       */
       comment: new CommentV1alpha1PublicApi(undefined, baseURL, axiosInstance),
     },
+    comment: new CommentV1alpha1PublicApi(undefined, baseURL, axiosInstance),
     metrics: {
       metrics: new MetricsV1alpha1PublicApi(undefined, baseURL, axiosInstance),
     },
@@ -453,13 +502,18 @@ function createPublicApiClient(axiosInstance: AxiosInstance) {
       baseURL,
       axiosInstance
     ),
+    index: new IndexV1alpha1PublicApi(undefined, baseURL, axiosInstance),
   };
 }
 
-const defaultCoreApiClient = createCoreApiClient(defaultAxiosInstance);
-const defaultConsoleApiClient = createConsoleApiClient(defaultAxiosInstance);
-const defaultUcApiClient = createUcApiClient(defaultAxiosInstance);
-const defaultPublicApiClient = createPublicApiClient(defaultAxiosInstance);
+const defaultCoreApiClient =
+  /*#__PURE__*/ createCoreApiClient(defaultAxiosInstance);
+const defaultConsoleApiClient =
+  /*#__PURE__*/ createConsoleApiClient(defaultAxiosInstance);
+const defaultUcApiClient =
+  /*#__PURE__*/ createUcApiClient(defaultAxiosInstance);
+const defaultPublicApiClient =
+  /*#__PURE__*/ createPublicApiClient(defaultAxiosInstance);
 
 export {
   defaultAxiosInstance as axiosInstance,

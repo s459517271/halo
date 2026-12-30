@@ -1,22 +1,33 @@
 <script lang="ts" setup>
 import sanitizeHtml from "sanitize-html";
-defineProps<{
+import { computed } from "vue";
+
+const props = defineProps<{
   content: string;
 }>();
+
+const sanitizeOptions = {
+  allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
+  allowedAttributes: {
+    ...sanitizeHtml.defaults.allowedAttributes,
+    code: ["class"],
+  },
+};
+
+const sanitizedContent = computed(() =>
+  sanitizeHtml(props.content, sanitizeOptions)
+);
 </script>
 <template>
   <div
-    class="comment-content markdown-body whitespace-pre-wrap rounded-lg !bg-transparent !text-sm !text-gray-900"
-    v-html="sanitizeHtml(content)"
+    class="comment-content halo-content halo-content-sm rounded-lg whitespace-pre-wrap"
+    v-html="sanitizedContent"
   ></div>
 </template>
 
-<style scoped lang="scss">
-.comment-content :deep(ul) {
-  list-style: disc !important;
-}
-
-.comment-content :deep(ol) {
-  list-style: decimal !important;
+<style scoped>
+.comment-content :deep(img) {
+  max-width: 50%;
+  height: auto;
 }
 </style>

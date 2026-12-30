@@ -1,13 +1,12 @@
 <script lang="ts" setup>
 import { provide } from "vue";
-import {
-  AvatarGroupContextInjectionKey,
-  type AvatarGroupProps,
-} from "./interface";
+import { AvatarGroupContextInjectionKey, type AvatarGroupProps } from "./types";
 
 const props = withDefaults(defineProps<AvatarGroupProps>(), {
-  size: "md",
-  circle: false,
+  size: undefined,
+  circle: undefined,
+  width: undefined,
+  height: undefined,
 });
 
 provide(AvatarGroupContextInjectionKey, props);
@@ -19,12 +18,14 @@ provide(AvatarGroupContextInjectionKey, props);
   </div>
 </template>
 
-<style lang="scss">
+<style>
+@reference "../../styles/tailwind.css";
+
 .avatar-group-wrapper {
   @apply inline-flex -space-x-2.5;
 
   > * {
-    @apply ring-2 ring-white transition-all hover:z-10;
+    @apply ring-surface ring-2 transition-all hover:z-10;
   }
 }
 </style>

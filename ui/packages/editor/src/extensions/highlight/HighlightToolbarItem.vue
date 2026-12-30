@@ -1,34 +1,23 @@
 <script lang="ts" setup>
+import MingcuteCloseLine from "~icons/mingcute/close-line";
 import { ToolbarItem } from "@/components";
 import ColorPickerDropdown from "@/components/common/ColorPickerDropdown.vue";
 import { i18n } from "@/locales";
-import type { Editor } from "@/tiptap/vue-3";
-import type { Component } from "vue";
-import MdiFormatColorMarkerCancel from "~icons/mdi/format-color-marker-cancel";
+import type { ToolbarItemComponentProps } from "@/types";
+import { ExtensionHighlight } from ".";
 
-const props = withDefaults(
-  defineProps<{
-    editor?: Editor;
-    isActive?: boolean;
-    disabled?: boolean;
-    title?: string;
-    action?: () => void;
-    icon?: Component;
-  }>(),
-  {
-    editor: undefined,
-    isActive: false,
-    disabled: false,
-    title: undefined,
-    action: undefined,
-    icon: undefined,
-  }
-);
+const props = defineProps<ToolbarItemComponentProps>();
 
 function handleSetColor(color?: string) {
+  // Applying a highlight must not refocus the editor: the picker stays open
+  // while the user drags, and stealing focus moves the caret and the floating
+  // panels.
+  if (props.editor?.isActive(ExtensionHighlight.name)) {
+    props.editor?.chain().unsetHighlight().run();
+  }
+
   props.editor
     ?.chain()
-    .focus()
     .setHighlight(color ? { color } : undefined)
     .run();
 }
@@ -40,34 +29,36 @@ function handleUnsetColor() {
 
 <template>
   <ColorPickerDropdown @update:model-value="handleSetColor">
-    <ToolbarItem v-bind="props" @click="handleSetColor()" />
+    <ToolbarItem v-bind="props" />
     <template #prefix>
       <div class="p-1">
-        <div
-          class="flex cursor-pointer items-center gap-2 rounded p-1 hover:bg-gray-100"
+        <button
+          class="text-foreground-secondary hover:bg-surface-hover hover:text-foreground focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+          type="button"
           @click="handleUnsetColor"
         >
           <div class="inline-flex items-center gap-2">
-            <MdiFormatColorMarkerCancel />
-            <span class="text-xs text-gray-600">
+            <MingcuteCloseLine />
+            <span>
               {{ i18n.global.t("editor.extensions.highlight.unset") }}
             </span>
           </div>
-        </div>
+        </button>
       </div>
       <div class="p-1">
-        <div
-          class="flex cursor-pointer items-center gap-2 rounded p-1 hover:bg-gray-100"
+        <button
+          class="hover:bg-surface-hover focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 focus-visible:ring-2 focus-visible:outline-hidden"
+          type="button"
           @click="handleSetColor()"
         >
           <div
-            class="h-5 w-5 cursor-pointer rounded-sm ring-gray-300 ring-offset-1 hover:ring-1"
+            class="ring-offset-surface ring-border size-5 cursor-pointer rounded-xs ring-offset-1 hover:ring-1"
             :style="{ 'background-color': '#fff8c5' }"
           ></div>
-          <span class="text-xs text-gray-600">
+          <span class="text-foreground-secondary text-xs">
             {{ i18n.global.t("editor.common.button.restore_default") }}
           </span>
-        </div>
+        </button>
       </div>
     </template>
   </ColorPickerDropdown>

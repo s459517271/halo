@@ -1,52 +1,68 @@
 <script lang="ts" setup>
-import { RoutesMenu } from "@/components/menu/RoutesMenu";
-import { IconMore, VMenu, VMenuItem } from "@halo-dev/components";
-import type { MenuGroupType, MenuItemType } from "@halo-dev/console-shared";
-import type { OverlayScrollbars } from "overlayscrollbars";
-import { OverlayScrollbarsComponent } from "overlayscrollbars-vue";
-import { inject, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import {
+  IconMore,
+  IconSearch,
+  VDrawer,
+  VMenu,
+  VMenuItem,
+} from "@halo-dev/components";
+import type { MenuGroupType, MenuItemType } from "@halo-dev/ui-shared";
+import { ref } from "vue";
+import { RouterLink, useRoute } from "vue-router";
 import RiArrowLeftLine from "~icons/ri/arrow-left-line";
+import { RoutesMenu } from "@/components/menu/RoutesMenu";
 import UserProfileBanner from "./UserProfileBanner.vue";
 
 defineProps<{
   platform?: "console" | "uc";
   menus: MenuGroupType[];
   minimenus: MenuItemType[];
+  searchable?: boolean;
+}>();
+
+const emit = defineEmits<{
+  (event: "search"): void;
 }>();
 
 const route = useRoute();
 
 const moreMenuVisible = ref(false);
-
-const bodyScrollInstance =
-  inject<() => OverlayScrollbars | null>("bodyScrollInstance");
-
-watch(
-  () => moreMenuVisible.value,
-  (value) => {
-    // Lock body scroll when the drawer is open
-    bodyScrollInstance?.()?.options({
-      overflow: {
-        x: value ? "hidden" : "scroll",
-        y: value ? "hidden" : "scroll",
-      },
-    });
-  }
-);
+const moreMenuTrigger = ref<HTMLElement | null>(null);
+const searchAfterClose = ref(false);
 
 function handleSelectHome() {
   window.open("/", "_blank");
 }
+
+function openMoreMenu() {
+  searchAfterClose.value = false;
+  moreMenuVisible.value = true;
+}
+
+function handleSelectSearch() {
+  searchAfterClose.value = true;
+  moreMenuVisible.value = false;
+}
+
+function handleAfterClose() {
+  if (!searchAfterClose.value) {
+    return;
+  }
+
+  searchAfterClose.value = false;
+  moreMenuTrigger.value?.focus();
+  emit("search");
+}
 </script>
 <template>
   <div v-if="minimenus" class="mobile-nav mobile-nav--fixed">
-    <div
+    <RouterLink
       v-for="(menu, index) in minimenus"
       :key="index"
-      :class="{ 'mobile-nav__item--active': route.path === menu?.path }"
+      :class="{ 'mobile-nav__item--active': route.path === menu.path }"
+      :to="menu.path"
+      :aria-label="$t(menu.name, menu.name)"
       class="mobile-nav__item"
-      @click="$router.push(menu?.path)"
     >
       <div class="mobile-nav__button">
         <div class="mobile-nav__icon-container">
@@ -55,9 +71,18 @@ function handleSelectHome() {
           </div>
         </div>
       </div>
-    </div>
+    </RouterLink>
 
-    <div class="mobile-nav__item" @click="moreMenuVisible = true">
+    <div
+      ref="moreMenuTrigger"
+      :aria-label="$t('core.common.buttons.more')"
+      class="mobile-nav__item"
+      role="button"
+      tabindex="0"
+      @click="openMoreMenu"
+      @keydown.enter.prevent="openMoreMenu"
+      @keydown.space.prevent="openMoreMenu"
+    >
       <div class="mobile-nav__button">
         <div class="mobile-nav__icon-container">
           <div class="mobile-nav__icon">
@@ -67,59 +92,57 @@ function handleSelectHome() {
       </div>
     </div>
 
-    <Teleport to="body">
-      <div v-if="moreMenuVisible" class="drawer drawer--visible">
-        <transition
-          enter-active-class="ease-out duration-400"
-          enter-from-class="opacity-0"
-          enter-to-class="opacity-100"
-          leave-active-class="ease-in duration-200"
-          leave-from-class="opacity-100"
-          leave-to-class="opacity-0"
-          appear
+    <VDrawer
+      v-model:visible="moreMenuVisible"
+      class="mobile-menu-drawer"
+      :aria-label="$t('core.sidebar.mobile_menu.title')"
+      placement="bottom"
+      size="75dvh"
+      show-handle
+      :show-close="false"
+      @after-close="handleAfterClose"
+    >
+      <VMenu
+        v-if="searchable"
+        :aria-label="$t('core.sidebar.search.placeholder')"
+      >
+        <VMenuItem
+          id="global-search"
+          :title="$t('core.sidebar.search.placeholder')"
+          @select="handleSelectSearch"
         >
-          <div class="drawer__overlay" @click="moreMenuVisible = false"></div>
-        </transition>
-        <transition
-          enter-active-class="transform transition ease-out duration-500"
-          enter-from-class="translate-y-full scale-95"
-          enter-to-class="translate-y-0 scale-100"
-          leave-active-class="transform transition ease-in duration-300"
-          leave-from-class="translate-y-0 scale-100"
-          leave-to-class="translate-y-full scale-95"
-          appear
+          <template #icon>
+            <IconSearch />
+          </template>
+        </VMenuItem>
+      </VMenu>
+      <VMenu aria-label="Home">
+        <VMenuItem
+          id="home"
+          :title="$t('core.sidebar.menu.items.home')"
+          @select="handleSelectHome"
         >
-          <div class="drawer__content">
-            <OverlayScrollbarsComponent
-              element="div"
-              :options="{ scrollbars: { autoHide: 'scroll' } }"
-              class="drawer__body"
-              defer
-            >
-              <VMenu class="!pb-1">
-                <VMenuItem
-                  id="home"
-                  :title="$t('core.sidebar.menu.items.home')"
-                  @select="handleSelectHome"
-                >
-                  <template #icon>
-                    <RiArrowLeftLine />
-                  </template>
-                </VMenuItem>
-              </VMenu>
-              <RoutesMenu :menus="menus" @select="moreMenuVisible = false" />
-            </OverlayScrollbarsComponent>
-            <div class="drawer__footer">
-              <UserProfileBanner :platform="platform" />
-            </div>
-          </div>
-        </transition>
-      </div>
-    </Teleport>
+          <template #icon>
+            <RiArrowLeftLine />
+          </template>
+        </VMenuItem>
+      </VMenu>
+      <hr class="mobile-menu-divider" />
+      <RoutesMenu
+        aria-label="Main menu"
+        :menus="menus"
+        @select="moreMenuVisible = false"
+      />
+      <template #footer>
+        <UserProfileBanner :platform="platform" />
+      </template>
+    </VDrawer>
   </div>
 </template>
 
-<style lang="scss">
+<style>
+@reference "../styles/tailwind.css";
+
 .mobile-nav {
   position: fixed;
   bottom: 0;
@@ -127,92 +150,91 @@ function handleSelectHome() {
   right: 0;
   display: grid;
   grid-template-columns: repeat(6, 1fr);
-  border-top: 2px solid theme("colors.black");
-  background-color: theme("colors.secondary");
-  box-shadow: theme("dropShadow.2xl");
+  gap: 0.125rem;
+  border-top: 1px solid var(--ui-color-border);
+  background-color: var(--ui-color-surface);
   margin-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: 0.125rem 0.25rem calc(0.125rem + env(safe-area-inset-bottom));
 
   @media (min-width: theme("screens.md")) {
     display: none;
   }
 
-  &__item {
-    &--active {
-      background-color: theme("colors.black");
+  .mobile-nav__item {
+    border-radius: var(--ui-radius-md);
+
+    &:focus-visible {
+      outline: 2px solid var(--ui-color-ring);
+      outline-offset: -2px;
     }
   }
 
-  &__button {
+  .mobile-nav__item--active {
+    background-color: color-mix(
+      in oklab,
+      var(--ui-color-primary) 12%,
+      transparent
+    );
+    border-radius: var(--ui-radius-md);
+
+    .mobile-nav__button {
+      color: oklch(
+        from var(--ui-color-primary)
+          clamp(
+            var(--ui-strong-lightness-min, 0),
+            l,
+            var(--ui-strong-lightness-max, 0.58)
+          )
+          c h
+      );
+    }
+  }
+
+  .mobile-nav__button {
     display: flex;
     width: 100%;
     cursor: pointer;
     align-items: center;
     justify-content: center;
     padding: 0.25rem;
-    color: theme("colors.white");
+    color: var(--ui-color-foreground-muted);
   }
 
-  &__icon-container {
+  .mobile-nav__icon-container {
     display: flex;
-    height: 2.5rem;
-    width: 2.5rem;
+    height: 2.25rem;
+    width: 2.25rem;
     flex-direction: column;
     align-items: center;
     justify-content: center;
   }
 
-  &__icon {
+  .mobile-nav__icon {
     font-size: 1rem;
   }
 }
 
-.drawer {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 999;
-  display: flex;
-  height: 100%;
-  width: 100%;
-  flex-direction: row;
-  align-items: flex-end;
-  justify-content: center;
+.mobile-menu-drawer {
+  border-top-left-radius: var(--ui-radius-xl);
+  border-top-right-radius: var(--ui-radius-xl);
 
-  &__overlay {
-    position: absolute;
-    left: 0;
-    top: 0;
-    height: 100%;
-    width: 100%;
-    flex: none;
-    background-color: theme("colors.gray.500");
-    opacity: 0.75;
-    transition: opacity;
+  .drawer-body-content {
+    padding: 0;
+
+    > [role="navigation"] {
+      padding-block: 0;
+    }
   }
 
-  &__content {
-    position: relative;
-    display: flex;
-    height: 75%;
-    width: 100vw;
-    flex-direction: column;
-    align-items: stretch;
-    border-top-left-radius: 0.75rem;
-    border-top-right-radius: 0.75rem;
-    background-color: theme("colors.white");
-    box-shadow: theme("boxShadow.xl");
+  .mobile-menu-divider {
+    margin: 0.5rem 0.75rem;
+    border: 0;
+    border-top: 1px solid var(--ui-color-border);
   }
 
-  &__body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-  }
-
-  &__footer {
-    width: 100%;
-    flex: none;
+  .drawer-footer {
+    border-top: 1px solid var(--ui-color-border);
+    padding: 0.5rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom));
   }
 }
 </style>

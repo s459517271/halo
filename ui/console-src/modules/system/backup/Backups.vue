@@ -4,18 +4,17 @@ import {
   IconServerLine,
   VButton,
   VCard,
+  VLoading,
+  VPageShell,
   VPageHeader,
   VTabbar,
 } from "@halo-dev/components";
-
-import { usePluginModuleStore } from "@/stores/plugin";
-import type { BackupTab } from "@halo-dev/console-shared";
+import type { BackupTab } from "@halo-dev/ui-shared";
 import { useRouteQuery } from "@vueuse/router";
-import { markRaw, onMounted, shallowRef } from "vue";
+import { defineAsyncComponent, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
-import { useBackup } from "./composables/use-backup";
-import ListTab from "./tabs/List.vue";
-import RestoreTab from "./tabs/Restore.vue";
+import { usePluginModuleStore } from "@/stores/plugin";
+import BackupCreateModal from "./components/BackupCreateModal.vue";
 
 const { t } = useI18n();
 
@@ -23,18 +22,24 @@ const tabs = shallowRef<BackupTab[]>([
   {
     id: "backups",
     label: t("core.backup.tabs.backup_list"),
-    component: markRaw(ListTab),
+    component: defineAsyncComponent({
+      loader: () => import("./tabs/List.vue"),
+      loadingComponent: VLoading,
+    }),
   },
   {
     id: "restore",
     label: t("core.backup.tabs.restore"),
-    component: markRaw(RestoreTab),
+    component: defineAsyncComponent({
+      loader: () => import("./tabs/Restore.vue"),
+      loadingComponent: VLoading,
+    }),
   },
 ]);
 
 const activeTab = useRouteQuery<string>("tab", tabs.value[0].id);
 
-const { handleCreate } = useBackup();
+const createModalVisible = ref(false);
 
 const { pluginModules } = usePluginModuleStore();
 
@@ -61,35 +66,42 @@ onMounted(async () => {
 </script>
 
 <template>
-  <VPageHeader :title="$t('core.backup.title')">
-    <template #icon>
-      <IconServerLine />
-    </template>
-    <template #actions>
-      <VButton type="secondary" @click="handleCreate">
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.backup.title')">
         <template #icon>
-          <IconAddCircle />
+          <IconServerLine />
         </template>
-        {{ $t("core.backup.operations.create.button") }}
-      </VButton>
+        <template #actions>
+          <VButton color="primary" @click="createModalVisible = true">
+            <template #icon>
+              <IconAddCircle />
+            </template>
+            {{ $t("core.backup.operations.create.button") }}
+          </VButton>
+        </template>
+      </VPageHeader>
     </template>
-  </VPageHeader>
 
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
+    <VCard flush>
       <template #header>
         <VTabbar
           v-model:active-id="activeTab"
           :items="tabs.map((item) => ({ id: item.id, label: item.label }))"
-          class="w-full !rounded-none"
-          type="outline"
+          flush
+          class="w-full"
+          variant="outline"
         ></VTabbar>
       </template>
-      <div class="bg-white">
+      <div class="bg-surface">
         <template v-for="tab in tabs" :key="tab.id">
           <component :is="tab.component" v-if="activeTab === tab.id" />
         </template>
       </div>
     </VCard>
-  </div>
+  </VPageShell>
+  <BackupCreateModal
+    v-if="createModalVisible"
+    @close="createModalVisible = false"
+  />
 </template>

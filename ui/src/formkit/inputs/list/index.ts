@@ -1,6 +1,4 @@
 import type { FormKitTypeDefinition } from "@formkit/core";
-
-import { i18n } from "@/locales";
 import {
   $if,
   disablesChildren,
@@ -78,7 +76,7 @@ export const list: FormKitTypeDefinition = {
           )
         ),
         suffix(),
-        addButton(`$addLabel || (${i18n.global.t("core.common.buttons.add")})`)
+        addButton()
       )
     ),
     messages(message("$message.value"))

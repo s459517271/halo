@@ -1,10 +1,4 @@
 <script lang="ts" setup>
-import { useRoleForm, useRoleTemplateSelection } from "@/composables/use-role";
-import { rbacAnnotations } from "@/constants/annotations";
-import { SUPER_ROLE_NAME } from "@/constants/constants";
-import { pluginLabels, roleLabels } from "@/constants/labels";
-import { formatDatetime } from "@/utils/date";
-import { resolveDeepDependencies } from "@/utils/role";
 import type { Role } from "@halo-dev/api-client";
 import { coreApiClient } from "@halo-dev/api-client";
 import {
@@ -15,33 +9,31 @@ import {
   VDescription,
   VDescriptionItem,
   VPageHeader,
+  VPageShell,
   VTabbar,
   VTag,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
+import RoleTemplateSelector from "@/components/permission/RoleTemplateSelector.vue";
+import { useRoleForm } from "@/composables/use-role";
+import { rbacAnnotations } from "@/constants/annotations";
+import { SUPER_ROLE_NAME } from "@/constants/constants";
+import { roleLabels } from "@/constants/labels";
+import { resolveDeepDependencies } from "@/utils/role";
+import { useFetchRoleTemplates } from "../users/composables/use-role";
 
 const route = useRoute();
 const { t } = useI18n();
 
 const tabActiveId = ref("detail");
 
-const { data: roleTemplates } = useQuery({
-  queryKey: ["role-templates"],
-  queryFn: async () => {
-    const { data } = await coreApiClient.role.listRole({
-      page: 0,
-      size: 0,
-      labelSelector: [`${roleLabels.TEMPLATE}=true`, "!halo.run/hidden"],
-    });
-    return data.items;
-  },
-});
+const { data: roleTemplates } = useFetchRoleTemplates();
 
-const { roleTemplateGroups, handleRoleTemplateSelect, selectedRoleTemplates } =
-  useRoleTemplateSelection(roleTemplates);
+const selectedRoleTemplates = ref<Set<string>>(new Set());
 
 const { formState, isSubmitting, handleCreateOrUpdate } = useRoleForm();
 
@@ -102,13 +94,16 @@ const handleUpdateRole = async () => {
 };
 </script>
 <template>
-  <VPageHeader :title="$t('core.role.detail.title')">
-    <template #icon>
-      <IconShieldUser />
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.role.detail.title')">
+        <template #icon>
+          <IconShieldUser />
+        </template>
+      </VPageHeader>
     </template>
-  </VPageHeader>
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
+
+    <VCard flush>
       <template #header>
         <VTabbar
           v-model:active-id="tabActiveId"
@@ -119,22 +114,23 @@ const handleUpdateRole = async () => {
               label: $t('core.role.detail.tabs.permissions'),
             },
           ]"
-          class="w-full !rounded-none"
-          type="outline"
+          flush
+          class="w-full"
+          variant="outline"
         ></VTabbar>
       </template>
       <div v-if="tabActiveId === 'detail'">
-        <div class="px-4 py-4 sm:px-6">
-          <h3 class="text-lg font-medium leading-6 text-gray-900">
+        <div class="px-4 py-4">
+          <h3 class="text-foreground text-lg leading-6 font-medium">
             {{ $t("core.role.detail.header.title") }}
           </h3>
           <p
-            class="mt-1 flex max-w-2xl items-center gap-2 text-sm text-gray-500"
+            class="text-foreground-muted mt-1 flex max-w-2xl items-center gap-2 text-sm"
           >
             <span>{{ getRoleCountText }}</span>
           </p>
         </div>
-        <div class="border-t border-gray-200">
+        <div class="border-border border-t">
           <VDescription>
             <VDescriptionItem
               :label="$t('core.role.detail.fields.display_name')"
@@ -160,139 +156,41 @@ const handleUpdateRole = async () => {
             </VDescriptionItem>
             <VDescriptionItem
               :label="$t('core.role.detail.fields.creation_time')"
-              :content="formatDatetime(formState.metadata.creationTimestamp)"
+              :content="utils.date.format(formState.metadata.creationTimestamp)"
             />
           </VDescription>
         </div>
       </div>
 
-      <div v-if="tabActiveId === 'permissions'">
-        <div v-if="isSystemReserved" class="px-4 py-5">
-          <VAlert
-            :title="$t('core.common.text.tip')"
-            :description="
-              $t(
-                'core.role.permissions_detail.system_reserved_alert.description'
-              )
-            "
-            class="w-full sm:w-1/4"
-            :closable="false"
-          />
-        </div>
+      <div v-if="tabActiveId === 'permissions'" class="space-y-4 p-4">
+        <VAlert
+          v-if="isSystemReserved"
+          :title="$t('core.common.text.tip')"
+          :description="
+            $t('core.role.permissions_detail.system_reserved_alert.description')
+          "
+          :closable="false"
+        />
 
-        <div>
-          <dl class="divide-y divide-gray-100">
-            <div
-              v-for="(group, index) in roleTemplateGroups"
-              :key="index"
-              class="bg-white px-4 py-5 hover:bg-gray-50 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6"
-            >
-              <dt class="text-sm font-medium text-gray-900">
-                <div>
-                  {{ $t(`core.rbac.${group.module}`, group.module as string) }}
-                </div>
-                <div
-                  v-if="
-                    group.roles.length &&
-                    group.roles[0].metadata.labels?.[pluginLabels.NAME]
-                  "
-                  class="mt-3 text-xs text-gray-500"
-                >
-                  <i18n-t
-                    keypath="core.role.common.text.provided_by_plugin"
-                    tag="div"
-                  >
-                    <template #plugin>
-                      <RouterLink
-                        :to="{
-                          name: 'PluginDetail',
-                          params: {
-                            name: group.roles[0].metadata.labels?.[
-                              pluginLabels.NAME
-                            ],
-                          },
-                        }"
-                        class="hover:text-blue-600"
-                      >
-                        {{
-                          group.roles[0].metadata.labels?.[pluginLabels.NAME]
-                        }}
-                      </RouterLink>
-                    </template>
-                  </i18n-t>
-                </div>
-              </dt>
-              <dd class="mt-1 text-sm text-gray-900 sm:col-span-2 sm:mt-0">
-                <ul class="space-y-2">
-                  <li v-for="role in group.roles" :key="role.metadata.name">
-                    <label
-                      class="inline-flex w-72 cursor-pointer flex-row items-center gap-4 rounded-base border p-5 hover:border-primary"
-                    >
-                      <input
-                        v-if="!isSuperRole"
-                        v-model="selectedRoleTemplates"
-                        :value="role.metadata.name"
-                        type="checkbox"
-                        :disabled="isSystemReserved"
-                        @change="handleRoleTemplateSelect"
-                      />
-                      <input v-else type="checkbox" checked disabled />
-                      <div class="flex flex-1 flex-col gap-y-3">
-                        <span class="font-medium text-gray-900">
-                          {{
-                            $t(
-                              `core.rbac.${
-                                role.metadata.annotations?.[
-                                  rbacAnnotations.DISPLAY_NAME
-                                ]
-                              }`,
-                              role.metadata.annotations?.[
-                                rbacAnnotations.DISPLAY_NAME
-                              ] as string
-                            )
-                          }}
-                        </span>
-                        <span
-                          v-if="
-                            role.metadata.annotations?.[
-                              rbacAnnotations.DEPENDENCIES
-                            ]
-                          "
-                          class="text-xs text-gray-400"
-                        >
-                          {{
-                            $t("core.role.common.text.dependent_on", {
-                              roles: JSON.parse(
-                                role.metadata.annotations?.[
-                                  rbacAnnotations.DEPENDENCIES
-                                ]
-                              )
-                                .map((item: string) =>
-                                  $t(`core.rbac.${item}`, item as string)
-                                )
-                                .join("，"),
-                            })
-                          }}
-                        </span>
-                      </div>
-                    </label>
-                  </li>
-                </ul>
-              </dd>
-            </div>
-          </dl>
-          <div v-permission="['system:roles:manage']" class="p-4">
-            <VButton
-              :loading="isSubmitting"
-              type="secondary"
-              :disabled="isSystemReserved"
-              @click="handleUpdateRole"
-            >
-              {{ $t("core.common.buttons.save") }}
-            </VButton>
-          </div>
+        <RoleTemplateSelector
+          v-model="selectedRoleTemplates"
+          :role-templates="roleTemplates"
+          :disabled="isSystemReserved"
+          :all-checked="isSuperRole"
+          show-plugin-link
+        />
+
+        <div v-permission="['system:roles:manage']" class="pt-1">
+          <VButton
+            :loading="isSubmitting"
+            color="primary"
+            :disabled="isSystemReserved"
+            @click="handleUpdateRole"
+          >
+            {{ $t("core.common.buttons.save") }}
+          </VButton>
         </div>
       </div>
     </VCard>
-  </div>
+  </VPageShell>
 </template>

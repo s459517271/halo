@@ -1,20 +1,14 @@
 <script lang="ts" setup>
-// core libs
 import type { User } from "@halo-dev/api-client";
-import { coreApiClient } from "@halo-dev/api-client";
-import { nextTick, ref } from "vue";
-
-// components
-import SubmitButton from "@/components/button/SubmitButton.vue";
+import { consoleApiClient } from "@halo-dev/api-client";
 import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
-
-// libs
-import { cloneDeep } from "lodash-es";
-
-// hooks
-import AnnotationsForm from "@/components/form/AnnotationsForm.vue";
+import { utils } from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
+import { cloneDeep } from "es-toolkit";
+import { ref } from "vue";
 import { useI18n } from "vue-i18n";
+import SubmitButton from "@/components/button/SubmitButton.vue";
+import type AnnotationsForm from "@/components/form/AnnotationsForm.vue";
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -37,8 +31,7 @@ const isSubmitting = ref(false);
 const annotationsFormRef = ref<InstanceType<typeof AnnotationsForm>>();
 
 const handleUpdateUser = async () => {
-  annotationsFormRef.value?.handleSubmit();
-  await nextTick();
+  await annotationsFormRef.value?.handleSubmit();
 
   const { customAnnotations, annotations, customFormInvalid, specFormInvalid } =
     annotationsFormRef.value || {};
@@ -54,9 +47,21 @@ const handleUpdateUser = async () => {
   try {
     isSubmitting.value = true;
 
-    await coreApiClient.user.updateUser({
+    if (formState.value.spec.displayName) {
+      formState.value.spec.displayName =
+        formState.value.spec.displayName.trim();
+    }
+
+    await consoleApiClient.user.updateUserProfile({
       name: formState.value.metadata.name,
-      user: formState.value,
+      updateUserProfileRequest: {
+        displayName: formState.value.spec.displayName,
+        email: formState.value.spec.email || "",
+        avatar: formState.value.spec.avatar,
+        phone: formState.value.spec.phone,
+        bio: formState.value.spec.bio,
+        annotations: formState.value.metadata.annotations,
+      },
     });
 
     modal.value?.close();
@@ -87,15 +92,17 @@ const handleUpdateUser = async () => {
       @submit="handleUpdateUser"
     >
       <div>
-        <div class="md:grid md:grid-cols-4 md:gap-6">
+        <div class="md:grid! md:grid-cols-4 md:gap-6">
           <div class="md:col-span-1">
             <div class="sticky top-0">
-              <span class="text-base font-medium text-gray-900">
+              <span class="text-foreground text-base font-medium">
                 {{ $t("core.user.editing_modal.groups.general") }}
               </span>
             </div>
           </div>
-          <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+          <div
+            class="formkit-stack divide-border mt-5 divide-y md:col-span-3 md:mt-0!"
+          >
             <FormKit
               id="userNameInput"
               v-model="formState.metadata.name"
@@ -114,6 +121,7 @@ const handleUpdateUser = async () => {
             ></FormKit>
             <FormKit
               v-model="formState.spec.email"
+              :disabled="!utils.permission.has(['*'])"
               :label="$t('core.user.editing_modal.fields.email.label')"
               type="email"
               name="email"
@@ -124,6 +132,8 @@ const handleUpdateUser = async () => {
               :label="$t('core.user.editing_modal.fields.bio.label')"
               type="textarea"
               name="bio"
+              auto-height
+              :max-auto-height="200"
               validation="length:0,2048"
             ></FormKit>
           </div>
@@ -132,22 +142,23 @@ const handleUpdateUser = async () => {
     </FormKit>
 
     <div class="py-5">
-      <div class="border-t border-gray-200"></div>
+      <div class="border-border border-t"></div>
     </div>
 
-    <div class="md:grid md:grid-cols-4 md:gap-6">
+    <div class="md:grid! md:grid-cols-4 md:gap-6">
       <div class="md:col-span-1">
         <div class="sticky top-0">
-          <span class="text-base font-medium text-gray-900">
+          <span class="text-foreground text-base font-medium">
             {{ $t("core.user.editing_modal.groups.annotations") }}
           </span>
         </div>
       </div>
-      <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+      <div class="divide-border mt-5 divide-y md:col-span-3 md:mt-0!">
         <AnnotationsForm
           :key="formState.metadata.name"
           ref="annotationsFormRef"
           :value="formState.metadata.annotations"
+          :form-data="formState"
           kind="User"
           group=""
         />
@@ -157,13 +168,13 @@ const handleUpdateUser = async () => {
       <VSpace>
         <SubmitButton
           :loading="isSubmitting"
-          type="secondary"
+          color="primary"
           :text="$t('core.common.buttons.submit')"
           @submit="$formkit.submit('user-form')"
         >
         </SubmitButton>
         <VButton @click="modal?.close()">
-          {{ $t("core.common.buttons.cancel_and_shortcut") }}
+          {{ $t("core.common.buttons.cancel") }}
         </VButton>
       </VSpace>
     </template>

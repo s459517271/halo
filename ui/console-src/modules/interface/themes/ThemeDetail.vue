@@ -1,10 +1,12 @@
 <script lang="ts" setup>
 import type { Theme } from "@halo-dev/api-client";
+import { consoleApiClient } from "@halo-dev/api-client";
 import {
   Dialog,
   IconMore,
   Toast,
   VAvatar,
+  VButton,
   VDescription,
   VDescriptionItem,
   VDropdown,
@@ -13,27 +15,48 @@ import {
   VStatusDot,
   VTag,
 } from "@halo-dev/components";
-
-import { consoleApiClient } from "@halo-dev/api-client";
 import type { Ref } from "vue";
-import { inject, ref } from "vue";
+import { computed, inject, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useThemeConfigFile, useThemeLifeCycle } from "./composables/use-theme";
+import {
+  getPageLayout,
+  getPageLayoutDescriptionKey,
+  getPageLayoutDiagnostic,
+  getPageLayoutDotColor,
+  getPageLayoutLabelKey,
+} from "./utils/page-layout";
 
 const { t } = useI18n();
 
 const selectedTheme = inject<Ref<Theme | undefined>>("selectedTheme", ref());
 const themesModal = inject<Ref<boolean>>("themesModal");
 
-const { isActivated, getFailedMessage, handleResetSettingConfig } =
-  useThemeLifeCycle(selectedTheme);
+const {
+  isActivated,
+  isActivationKnown,
+  getFailedMessage,
+  handleResetSettingConfig,
+} = useThemeLifeCycle(selectedTheme);
+
+const pageLayout = computed(() => getPageLayout(selectedTheme.value));
+const pageLayoutLabelKey = computed(() =>
+  getPageLayoutLabelKey(pageLayout.value?.state)
+);
+const pageLayoutDescriptionKey = computed(() =>
+  getPageLayoutDescriptionKey(pageLayout.value?.state)
+);
+const pageLayoutDotColor = computed(() =>
+  getPageLayoutDotColor(pageLayout.value?.state)
+);
+const pageLayoutDiagnostic = computed(() =>
+  getPageLayoutDiagnostic(pageLayout.value)
+);
 
 async function handleClearCache() {
   Dialog.warning({
     title: t("core.theme.operations.clear_templates_cache.title"),
     description: t("core.theme.operations.clear_templates_cache.description"),
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     async onConfirm() {
       if (!selectedTheme.value) {
         console.error("No selected or activated theme");
@@ -53,8 +76,6 @@ const handleReloadTheme = async () => {
   Dialog.warning({
     title: t("core.theme.operations.reload.title"),
     description: t("core.theme.operations.reload.description"),
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       try {
         if (!selectedTheme?.value) {
@@ -80,9 +101,9 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-b-base">
-    <div class="bg-white px-4 py-4 sm:px-6">
-      <div class="group flex items-center justify-between">
+  <div class="rounded-b-base overflow-hidden">
+    <div class="bg-surface px-4 py-4">
+      <div class="flex items-center justify-between">
         <div class="flex flex-row items-center gap-3">
           <VAvatar
             :key="selectedTheme?.metadata.name"
@@ -91,14 +112,14 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
             size="lg"
           />
           <div>
-            <h3 class="text-lg font-medium leading-6 text-gray-900">
+            <h3 class="text-foreground text-lg leading-6 font-medium">
               {{ selectedTheme?.spec.displayName }}
             </h3>
             <p class="mt-1 flex max-w-2xl items-center gap-2">
-              <span class="text-sm text-gray-500">
+              <span class="text-foreground-muted text-sm">
                 {{ selectedTheme?.spec.version }}
               </span>
-              <VTag>
+              <VTag v-if="isActivationKnown">
                 {{
                   isActivated
                     ? t("core.common.status.activated")
@@ -107,19 +128,24 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
               </VTag>
               <VStatusDot
                 v-if="getFailedMessage()"
-                v-tooltip="getFailedMessage()"
-                state="warning"
+                :label="getFailedMessage()"
+                color="warning"
                 animate
               />
             </p>
           </div>
         </div>
-        <VDropdown v-permission="['system:themes:manage']">
-          <div
-            class="cursor-pointer rounded p-1 transition-all hover:text-blue-600 group-hover:bg-gray-100"
+        <VDropdown>
+          <VButton
+            v-permission="['system:themes:manage']"
+            :label="$t('core.common.buttons.more')"
+            size="sm"
+            variant="ghost"
           >
-            <IconMore />
-          </div>
+            <template #icon>
+              <IconMore />
+            </template>
+          </VButton>
           <template #popper>
             <VDropdownItem @click="themesModal = true">
               {{ $t("core.common.buttons.upgrade") }}
@@ -144,7 +170,7 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
         </VDropdown>
       </div>
     </div>
-    <div class="border-t border-gray-200">
+    <div class="border-border border-t">
       <VDescription>
         <VDescriptionItem label="ID" :content="selectedTheme?.metadata.name" />
         <VDescriptionItem
@@ -157,7 +183,7 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
           <a
             v-if="selectedTheme?.spec.author"
             :href="selectedTheme.spec.author.website || '#'"
-            class="hover:text-gray-600"
+            class="hover:text-foreground-secondary rounded-xs"
             target="_blank"
           >
             {{ selectedTheme.spec.author.name }}
@@ -178,7 +204,7 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
           <a
             v-if="selectedTheme?.spec.homepage"
             :href="selectedTheme.spec.homepage"
-            class="hover:text-gray-600"
+            class="hover:text-foreground-secondary rounded-xs"
             target="_blank"
           >
             {{ selectedTheme.spec.homepage }}
@@ -191,7 +217,7 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
           <a
             v-if="selectedTheme?.spec.repo"
             :href="selectedTheme.spec.repo"
-            class="hover:text-gray-600"
+            class="hover:text-foreground-secondary rounded-xs"
             target="_blank"
           >
             {{ selectedTheme.spec.repo }}
@@ -204,7 +230,7 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
           <a
             v-if="selectedTheme?.spec.issues"
             :href="selectedTheme.spec.issues"
-            class="hover:text-gray-600"
+            class="hover:text-foreground-secondary rounded-xs"
             target="_blank"
           >
             {{ selectedTheme.spec.issues }}
@@ -225,7 +251,12 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
               v-for="(license, index) in selectedTheme.spec.license"
               :key="index"
             >
-              <a v-if="license.url" :href="license.url" target="_blank">
+              <a
+                v-if="license.url"
+                :href="license.url"
+                class="rounded-xs"
+                target="_blank"
+              >
                 {{ license.name }}
               </a>
               <span v-else>
@@ -241,6 +272,26 @@ const { handleExportThemeConfiguration, openSelectImportFileDialog } =
           :label="$t('core.theme.detail.fields.storage_location')"
           :content="selectedTheme?.status?.location"
         />
+        <VDescriptionItem :label="$t('core.theme.detail.fields.page_layout')">
+          <div v-if="pageLayout?.state" class="space-y-1">
+            <div class="flex items-center gap-2">
+              <VStatusDot :color="pageLayoutDotColor" />
+              <span>{{ $t(pageLayoutLabelKey) }}</span>
+            </div>
+            <p class="text-foreground-muted text-xs">
+              {{ $t(pageLayoutDescriptionKey) }}
+            </p>
+            <p
+              v-if="pageLayoutDiagnostic"
+              class="text-foreground-muted text-xs break-all"
+            >
+              {{ pageLayoutDiagnostic }}
+            </p>
+          </div>
+          <span v-else>
+            {{ $t("core.common.text.none") }}
+          </span>
+        </VDescriptionItem>
       </VDescription>
     </div>
   </div>

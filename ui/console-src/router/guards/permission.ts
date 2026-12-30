@@ -1,41 +1,25 @@
-import { rbacAnnotations } from "@/constants/annotations";
-import { SUPER_ROLE_NAME } from "@/constants/constants";
-import { useRoleStore } from "@/stores/role";
-import { useUserStore } from "@/stores/user";
-import { hasPermission } from "@/utils/permission";
-import type { Role } from "@halo-dev/api-client";
+import { stores, utils } from "@halo-dev/ui-shared";
 import type { RouteLocationNormalized, Router } from "vue-router";
+import { isConsoleAccessDisallowed } from "@/utils/role";
 
 export function setupPermissionGuard(router: Router) {
-  router.beforeEach(async (to, _, next) => {
-    const userStore = useUserStore();
-    const roleStore = useRoleStore();
+  router.beforeEach(async (to) => {
+    const currentUserStore = stores.currentUser();
 
-    if (isConsoleAccessDisallowed(userStore.currentRoles)) {
+    if (isConsoleAccessDisallowed(currentUserStore.currentUser?.roles)) {
       window.location.href = "/uc";
-      return;
+      return false;
     }
 
-    if (await checkRoutePermissions(to, roleStore.permissions.uiPermissions)) {
-      next();
-    } else {
-      next({ name: "Forbidden" });
+    if (
+      !(await checkRoutePermissions(
+        to,
+        utils.permission.getUserPermissions() || []
+      ))
+    ) {
+      return { name: "Forbidden" };
     }
   });
-}
-
-function isConsoleAccessDisallowed(currentRoles?: Role[]): boolean {
-  if (currentRoles?.some((role) => role.metadata.name === SUPER_ROLE_NAME)) {
-    return false;
-  }
-
-  return (
-    currentRoles?.some(
-      (role) =>
-        role.metadata.annotations?.[rbacAnnotations.DISALLOW_ACCESS_CONSOLE] ===
-        "true"
-    ) || false
-  );
 }
 
 async function checkRoutePermissions(
@@ -60,9 +44,5 @@ async function checkRoutePermissions(
     }
   }
 
-  return hasPermission(
-    Array.from(uiPermissions),
-    meta.permissions as string[],
-    true
-  );
+  return utils.permission.has(meta.permissions as string[]);
 }

@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
@@ -17,6 +16,7 @@ import reactor.core.publisher.Mono;
 import run.halo.app.core.extension.content.SinglePage;
 import run.halo.app.extension.GroupVersion;
 import run.halo.app.extension.Metadata;
+import run.halo.app.theme.finders.SinglePageConversionService;
 import run.halo.app.theme.finders.SinglePageFinder;
 import run.halo.app.theme.finders.vo.SinglePageVo;
 
@@ -32,33 +32,39 @@ class SinglePageQueryEndpointTest {
     @Mock
     private SinglePageFinder singlePageFinder;
 
-    @InjectMocks
+    @Mock
+    private SinglePageConversionService singlePageConversionService;
+
     private SinglePageQueryEndpoint endpoint;
 
     private WebTestClient webTestClient;
 
     @BeforeEach
     void setUp() {
+        endpoint = new SinglePageQueryEndpoint(singlePageFinder, singlePageConversionService);
         webTestClient = WebTestClient.bindToRouterFunction(endpoint.endpoint()).build();
     }
 
     @Test
     void getByName() {
         SinglePageVo singlePage = SinglePageVo.builder()
-            .metadata(metadata("fake-page"))
-            .spec(new SinglePage.SinglePageSpec())
-            .build();
+                .metadata(metadata("fake-page"))
+                .spec(new SinglePage.SinglePageSpec())
+                .build();
 
-        when(singlePageFinder.getByName(eq("fake-page")))
-            .thenReturn(Mono.just(singlePage));
+        when(singlePageFinder.getByName(eq("fake-page"))).thenReturn(Mono.just(singlePage));
 
-        webTestClient.get()
-            .uri("/singlepages/fake-page")
-            .exchange()
-            .expectStatus().isOk()
-            .expectHeader().contentType(MediaType.APPLICATION_JSON)
-            .expectBody()
-            .jsonPath("$.metadata.name").isEqualTo("fake-page");
+        webTestClient
+                .get()
+                .uri("/singlepages/fake-page")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectHeader()
+                .contentType(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.metadata.name")
+                .isEqualTo("fake-page");
 
         verify(singlePageFinder).getByName("fake-page");
     }

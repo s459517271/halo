@@ -1,9 +1,4 @@
 <script lang="ts" setup>
-import AnnotationsForm from "@/components/form/AnnotationsForm.vue";
-import { postLabels } from "@/constants/labels";
-import { FormType } from "@/types/slug";
-import { formatDatetime, toDatetimeLocal, toISOString } from "@/utils/date";
-import { randomUUID } from "@/utils/id";
 import useSlugify from "@console/composables/use-slugify";
 import { useThemeCustomTemplates } from "@console/modules/interface/themes/composables/use-theme";
 import { submitForm, type FormKitNode } from "@formkit/core";
@@ -16,9 +11,13 @@ import {
   VModal,
   VSpace,
 } from "@halo-dev/components";
-import { cloneDeep } from "lodash-es";
+import { FormType, utils } from "@halo-dev/ui-shared";
+import { cloneDeep } from "es-toolkit";
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import type AnnotationsForm from "@/components/form/AnnotationsForm.vue";
+import { POST_CONTRIBUTOR_ROLE_NAME } from "@/constants/constants";
+import { postLabels } from "@/constants/labels";
 import { usePostUpdateMutate } from "../composables/use-post-update-mutate";
 
 const props = withDefaults(
@@ -67,7 +66,7 @@ const formState = ref<Post>({
   apiVersion: "content.halo.run/v1alpha1",
   kind: "Post",
   metadata: {
-    name: randomUUID(),
+    name: utils.id.uuid(),
   },
 });
 const isSubmitting = ref(false);
@@ -110,21 +109,36 @@ const handlePublishClick = () => {
 // because currently there may be errors caused by changes in version due to asynchronous processing.
 const { mutateAsync: postUpdateMutate } = usePostUpdateMutate();
 
-const handleSave = async () => {
-  annotationsFormRef.value?.handleSubmit();
-  await nextTick();
+const syncAnnotations = async () => {
+  await annotationsFormRef.value?.handleSubmit();
 
   const { customAnnotations, annotations, customFormInvalid, specFormInvalid } =
     annotationsFormRef.value || {};
 
   if (customFormInvalid || specFormInvalid) {
-    return;
+    return false;
   }
 
   formState.value.metadata.annotations = {
     ...annotations,
     ...customAnnotations,
   };
+
+  return true;
+};
+
+const normalizePriority = () => {
+  if (formState.value.spec.priority == null) {
+    formState.value.spec.priority = 0;
+  }
+};
+
+const handleSave = async () => {
+  normalizePriority();
+
+  if (!(await syncAnnotations())) {
+    return;
+  }
 
   if (props.onlyEmit) {
     emit("saved", formState.value);
@@ -155,6 +169,12 @@ const handleSave = async () => {
 };
 
 const handlePublish = async () => {
+  normalizePriority();
+
+  if (!(await syncAnnotations())) {
+    return;
+  }
+
   if (props.onlyEmit) {
     emit("published", formState.value);
     modal.value?.close();
@@ -208,7 +228,9 @@ watch(
   (value) => {
     if (value) {
       formState.value = cloneDeep(value);
-      publishTime.value = toDatetimeLocal(formState.value.spec.publishTime);
+      publishTime.value = utils.date.toDatetimeLocal(
+        formState.value.spec.publishTime
+      );
     }
   },
   {
@@ -219,7 +241,9 @@ watch(
 watch(
   () => publishTime.value,
   (value) => {
-    formState.value.spec.publishTime = value ? toISOString(value) : undefined;
+    formState.value.spec.publishTime = value
+      ? utils.date.toISOString(value)
+      : undefined;
   }
 );
 
@@ -233,13 +257,17 @@ const isScheduledPublish = computed(() => {
 const publishTimeHelp = computed(() => {
   return isScheduledPublish.value
     ? t("core.post.settings.fields.publish_time.help.schedule_publish", {
-        datetime: formatDatetime(publishTime.value),
+        datetime: utils.date.format(publishTime.value),
       })
     : "";
 });
 
 // custom templates
-const { templates } = useThemeCustomTemplates("post");
+const {
+  templates,
+  isInitialLoading: templatesLoading,
+  isError: templatesError,
+} = useThemeCustomTemplates("post", () => formState.value.spec.template);
 
 const annotationsFormRef = ref<InstanceType<typeof AnnotationsForm>>();
 
@@ -275,6 +303,8 @@ async function slugUniqueValidation(node: FormKitNode) {
   const { data: postsWithSameSlug } = await coreApiClient.content.post.listPost(
     {
       fieldSelector,
+      page: 1,
+      size: 1,
     }
   );
 
@@ -324,28 +354,30 @@ const showCancelPublishButton = computed(() => {
       @submit="handleSubmit"
     >
       <div>
-        <div class="md:grid md:grid-cols-4 md:gap-6">
+        <div class="md:grid! md:grid-cols-4 md:gap-6">
           <div class="md:col-span-1">
             <div class="sticky top-0">
-              <span class="text-base font-medium text-gray-900">
+              <span class="text-foreground text-base font-medium">
                 {{ $t("core.post.settings.groups.general") }}
               </span>
             </div>
           </div>
-          <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+          <div
+            class="formkit-stack divide-border mt-5 divide-y md:col-span-3 md:mt-0!"
+          >
             <FormKit
               v-model="formState.spec.title"
               :label="$t('core.post.settings.fields.title.label')"
               type="text"
               name="title"
-              validation="required|length:0,100"
+              validation="required|length:0,1024"
             ></FormKit>
             <FormKit
               v-model="formState.spec.slug"
               :label="$t('core.post.settings.fields.slug.label')"
               name="slug"
               type="text"
-              validation="required|length:0,100|slugUniqueValidation"
+              validation="required|length:0,1024|slugUniqueValidation"
               :validation-rules="{ slugUniqueValidation }"
               :validation-messages="{
                 slugUniqueValidation: $t(
@@ -355,17 +387,16 @@ const showCancelPublishButton = computed(() => {
               :help="$t('core.post.settings.fields.slug.help')"
             >
               <template #suffix>
-                <div
-                  v-tooltip="
-                    $t('core.post.settings.fields.slug.refresh_message')
-                  "
-                  class="group flex h-full cursor-pointer items-center border-l px-3 transition-all hover:bg-gray-100"
+                <VButton
+                  :label="$t('core.post.settings.fields.slug.refresh_message')"
+                  class="mr-[3px]"
+                  size="xs"
                   @click="handleGenerateSlug(true)"
                 >
-                  <IconRefreshLine
-                    class="h-4 w-4 text-gray-500 group-hover:text-gray-700"
-                  />
-                </div>
+                  <template #icon>
+                    <IconRefreshLine />
+                  </template>
+                </VButton>
               </template>
             </FormKit>
             <FormKit
@@ -397,28 +428,43 @@ const showCancelPublishButton = computed(() => {
               :label="$t('core.post.settings.fields.raw_excerpt.label')"
               name="raw"
               type="textarea"
-              :rows="5"
+              auto-height
+              :max-auto-height="200"
+              validation="length:0,1024"
+            ></FormKit>
+            <FormKit
+              v-model="formState.spec.cover"
+              name="cover"
+              width="50%"
+              aspect-ratio="16/9"
+              :label="$t('core.post.settings.fields.cover.label')"
+              type="attachment"
+              :accepts="['image/*']"
               validation="length:0,1024"
             ></FormKit>
           </div>
         </div>
 
         <div class="py-5">
-          <div class="border-t border-gray-200"></div>
+          <div class="border-border border-t"></div>
         </div>
 
-        <div class="md:grid md:grid-cols-4 md:gap-6">
+        <div class="md:grid! md:grid-cols-4 md:gap-6">
           <div class="md:col-span-1">
             <div class="sticky top-0">
-              <span class="text-base font-medium text-gray-900">
+              <span class="text-foreground text-base font-medium">
                 {{ $t("core.post.settings.groups.advanced") }}
               </span>
             </div>
           </div>
-          <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+          <div
+            class="formkit-stack divide-border mt-5 divide-y md:col-span-3 md:mt-0!"
+          >
             <FormKit
+              v-if="utils.permission.has(['system:users:view'])"
               v-model="formState.spec.owner"
               :label="$t('core.post.settings.fields.owner.label')"
+              :effective-role="POST_CONTRIBUTOR_ROLE_NAME"
               type="userSelect"
             ></FormKit>
             <FormKit
@@ -431,6 +477,16 @@ const showCancelPublishButton = computed(() => {
               :label="$t('core.post.settings.fields.pinned.label')"
               name="pinned"
               type="checkbox"
+            ></FormKit>
+            <FormKit
+              v-if="formState.spec.pinned"
+              v-model="formState.spec.priority"
+              :label="$t('core.post.settings.fields.priority.label')"
+              :help="$t('core.post.settings.fields.priority.help')"
+              name="priority"
+              type="number"
+              number="integer"
+              @blur="normalizePriority"
             ></FormKit>
             <FormKit
               v-model="formState.spec.visible"
@@ -448,25 +504,16 @@ const showCancelPublishButton = computed(() => {
             <FormKit
               v-model="publishTime"
               :label="$t('core.post.settings.fields.publish_time.label')"
-              type="datetime-local"
-              min="0000-01-01T00:00"
-              max="9999-12-31T23:59"
+              type="datetimepicker"
               :help="publishTimeHelp"
             ></FormKit>
             <FormKit
               v-model="formState.spec.template"
               :options="templates"
+              :disabled="templatesLoading || templatesError"
               :label="$t('core.post.settings.fields.template.label')"
               name="template"
               type="select"
-            ></FormKit>
-            <FormKit
-              v-model="formState.spec.cover"
-              name="cover"
-              :label="$t('core.post.settings.fields.cover.label')"
-              type="attachment"
-              :accepts="['image/*']"
-              validation="length:0,1024"
             ></FormKit>
           </div>
         </div>
@@ -474,23 +521,24 @@ const showCancelPublishButton = computed(() => {
     </FormKit>
 
     <div class="py-5">
-      <div class="border-t border-gray-200"></div>
+      <div class="border-border border-t"></div>
     </div>
 
-    <div class="md:grid md:grid-cols-4 md:gap-6">
+    <div class="md:grid! md:grid-cols-4 md:gap-6">
       <div class="md:col-span-1">
         <div class="sticky top-0">
-          <span class="text-base font-medium text-gray-900">
+          <span class="text-foreground text-base font-medium">
             {{ $t("core.post.settings.groups.annotations") }}
           </span>
         </div>
       </div>
-      <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+      <div class="divide-border mt-5 divide-y md:col-span-3 md:mt-0!">
         <AnnotationsForm
           :key="formState.metadata.name"
           ref="annotationsFormRef"
           :value="formState.metadata.annotations"
           kind="Post"
+          :form-data="formState"
           group="content.halo.run"
         />
       </div>
@@ -502,7 +550,7 @@ const showCancelPublishButton = computed(() => {
           <VButton
             v-if="showPublishButton"
             :loading="publishing"
-            type="secondary"
+            color="primary"
             @click="handlePublishClick()"
           >
             {{
@@ -513,12 +561,17 @@ const showCancelPublishButton = computed(() => {
           </VButton>
           <VButton
             :loading="isSubmitting"
-            type="secondary"
+            color="primary"
+            :variant="showPublishButton ? 'outline' : 'solid'"
             @click="handleSaveClick()"
           >
-            {{ $t("core.common.buttons.save") }}
+            {{
+              showPublishButton
+                ? $t("core.common.buttons.save_only")
+                : $t("core.common.buttons.save")
+            }}
           </VButton>
-          <VButton type="default" @click="modal?.close()">
+          <VButton color="neutral" @click="modal?.close()">
             {{ $t("core.common.buttons.close") }}
           </VButton>
         </VSpace>
@@ -526,8 +579,8 @@ const showCancelPublishButton = computed(() => {
         <VButton
           v-if="showCancelPublishButton"
           :loading="publishCanceling"
-          type="danger"
-          ghost
+          color="danger"
+          variant="ghost"
           @click="handleUnpublish()"
         >
           {{ $t("core.common.buttons.cancel_publish") }}

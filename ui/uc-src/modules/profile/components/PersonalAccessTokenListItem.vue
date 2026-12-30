@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import { formatDatetime, relativeTimeTo } from "@/utils/date";
 import type { PersonalAccessToken } from "@halo-dev/api-client";
 import { ucApiClient } from "@halo-dev/api-client";
 import {
@@ -10,7 +9,9 @@ import {
   VEntity,
   VEntityField,
   VStatusDot,
+  type StatusDotColor,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
@@ -29,6 +30,7 @@ function handleDelete() {
   Dialog.warning({
     title: t("core.uc_profile.pat.operations.delete.title"),
     description: t("core.uc_profile.pat.operations.delete.description"),
+    confirmType: "danger",
     async onConfirm() {
       await ucApiClient.security.personalAccessToken.deletePat({
         name: props.token.metadata.name,
@@ -44,6 +46,7 @@ function handleRevoke() {
   Dialog.warning({
     title: t("core.uc_profile.pat.operations.revoke.title"),
     description: t("core.uc_profile.pat.operations.revoke.description"),
+    confirmType: "danger",
     async onConfirm() {
       await ucApiClient.security.personalAccessToken.revokePat({
         name: props.token.metadata.name,
@@ -76,12 +79,22 @@ const statusText = computed(() => {
   );
 });
 
-const statusTheme = computed(() => {
+const statusColor = computed<StatusDotColor>(() => {
   const { expiresAt } = props.token.spec || {};
   if (expiresAt && new Date(expiresAt) < new Date()) {
     return "warning";
   }
-  return props.token.spec?.revoked ? "default" : "success";
+  return props.token.spec?.revoked ? "neutral" : "success";
+});
+
+const lastUsedDescription = computed(() => {
+  const lastUsed = props.token.spec?.lastUsed;
+  if (!lastUsed) {
+    return t("core.uc_profile.pat.list.fields.lastUsed.never");
+  }
+  return t("core.uc_profile.pat.list.fields.lastUsed.dynamic", {
+    lastUsed: utils.date.timeAgo(lastUsed),
+  });
 });
 </script>
 
@@ -97,22 +110,22 @@ const statusTheme = computed(() => {
       <VEntityField v-if="token.metadata.deletionTimestamp">
         <template #description>
           <VStatusDot
-            v-tooltip="$t('core.common.status.deleting')"
-            state="warning"
+            :label="$t('core.common.status.deleting')"
+            color="warning"
             animate
           />
         </template>
       </VEntityField>
       <VEntityField v-if="!token.spec?.revoked">
         <template #description>
-          <div class="truncate text-xs tabular-nums text-gray-500">
+          <div class="text-foreground-muted truncate text-xs tabular-nums">
             <span
               v-if="token.spec?.expiresAt"
-              v-tooltip="formatDatetime(token.spec.expiresAt)"
+              v-tooltip="utils.date.format(token.spec.expiresAt)"
             >
               {{
                 $t("core.uc_profile.pat.list.fields.expiresAt.dynamic", {
-                  expiresAt: relativeTimeTo(token.spec?.expiresAt),
+                  expiresAt: utils.date.timeAgo(token.spec?.expiresAt),
                 })
               }}
             </span>
@@ -124,11 +137,25 @@ const statusTheme = computed(() => {
       </VEntityField>
       <VEntityField>
         <template #description>
-          <VStatusDot :text="statusText" :state="statusTheme" />
+          <VStatusDot :text="statusText" :color="statusColor" />
         </template>
       </VEntityField>
       <VEntityField
-        :description="formatDatetime(token.metadata.creationTimestamp)"
+        v-tooltip="{
+          content: utils.date.format(token.spec?.lastUsed),
+          disabled: !token.spec?.lastUsed,
+        }"
+        :description="lastUsedDescription"
+      ></VEntityField>
+      <VEntityField
+        v-tooltip="
+          $t('core.uc_profile.pat.list.fields.creationTimestamp.tooltip', {
+            creationTimestamp: utils.date.format(
+              token.metadata.creationTimestamp
+            ),
+          })
+        "
+        :description="utils.date.timeAgo(token.metadata.creationTimestamp)"
       ></VEntityField>
     </template>
     <template #dropdownItems>

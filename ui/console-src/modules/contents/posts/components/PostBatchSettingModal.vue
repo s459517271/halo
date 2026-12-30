@@ -6,9 +6,10 @@ import {
 } from "@halo-dev/api-client";
 import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
-import { chunk } from "lodash-es";
+import { chunk } from "es-toolkit";
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { POST_CONTRIBUTOR_ROLE_NAME } from "@/constants/constants";
 
 type ArrayPatchOp = "add" | "replace" | "removeAll";
 
@@ -268,6 +269,7 @@ function onSubmit(data: FormData) {
         <FormKit
           v-if="value?.enabled"
           :label="$t('core.post.batch_setting_modal.fields.owner_value')"
+          :effective-role="POST_CONTRIBUTOR_ROLE_NAME"
           name="value"
           type="userSelect"
         ></FormKit>
@@ -314,8 +316,18 @@ function onSubmit(data: FormData) {
         <FormKit
           v-if="value?.enabled"
           :options="[
-            { label: $t('core.common.radio.yes'), value: true },
-            { label: $t('core.common.radio.no'), value: false },
+            {
+              label: $t(
+                'core.post.batch_setting_modal.fields.allow_comment_options.allow'
+              ),
+              value: true,
+            },
+            {
+              label: $t(
+                'core.post.batch_setting_modal.fields.allow_comment_options.disallow'
+              ),
+              value: false,
+            },
           ]"
           :label="
             $t('core.post.batch_setting_modal.fields.allow_comment_value')
@@ -329,7 +341,7 @@ function onSubmit(data: FormData) {
     <template #footer>
       <VSpace>
         <VButton
-          type="secondary"
+          color="primary"
           :loading="isLoading"
           @click="$formkit.submit('post-batch-settings-form')"
         >

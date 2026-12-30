@@ -1,13 +1,13 @@
 <script lang="ts" setup>
-import SubmitButton from "@/components/button/SubmitButton.vue";
-import { setFocus } from "@/formkit/utils/focus";
 import type { Menu } from "@halo-dev/api-client";
 import { coreApiClient } from "@halo-dev/api-client";
 import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
 import { useQueryClient } from "@tanstack/vue-query";
-import { cloneDeep } from "lodash-es";
+import { cloneDeep } from "es-toolkit";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import SubmitButton from "@/components/button/SubmitButton.vue";
+import { setFocus } from "@/formkit/utils/focus";
 
 const props = withDefaults(
   defineProps<{
@@ -31,7 +31,6 @@ const modal = ref<InstanceType<typeof VModal> | null>(null);
 const formState = ref<Menu>({
   spec: {
     displayName: "",
-    menuItems: [],
   },
   apiVersion: "v1alpha1",
   kind: "Menu",
@@ -103,13 +102,13 @@ onMounted(() => {
       <VSpace>
         <SubmitButton
           :loading="saving"
-          type="secondary"
+          color="primary"
           :text="$t('core.common.buttons.submit')"
           @submit="$formkit.submit('menu-form')"
         >
         </SubmitButton>
         <VButton @click="modal?.close()">
-          {{ $t("core.common.buttons.cancel_and_shortcut") }}
+          {{ $t("core.common.buttons.cancel") }}
         </VButton>
       </VSpace>
     </template>

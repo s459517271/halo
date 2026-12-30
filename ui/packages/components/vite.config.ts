@@ -1,27 +1,32 @@
-import { fileURLToPath, URL } from "url";
-
+import path from "node:path";
+import { fileURLToPath, URL } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
 import Vue from "@vitejs/plugin-vue";
 import VueJsx from "@vitejs/plugin-vue-jsx";
-import path from "path";
+import Dts from "unplugin-dts/vite";
 import Icons from "unplugin-icons/vite";
-import { defineConfig, type Plugin } from "vite";
-import Dts from "vite-plugin-dts";
+import { defineConfig, type Plugin } from "vite-plus";
+import { configDefaults } from "vite-plus";
 
 export default defineConfig({
-  experimental: {
-    enableNativePlugin: false,
-  },
   plugins: [
+    tailwindcss(),
     Vue(),
     VueJsx(),
     Icons({ compiler: "vue3" }),
     Dts({
+      processor: "vue",
       tsconfigPath: "./tsconfig.app.json",
       entryRoot: "./src",
-      outDir: "./dist",
+      outDirs: "./dist",
       insertTypesEntry: true,
     }) as Plugin,
   ],
+  css: {
+    postcss: {
+      plugins: [],
+    },
+  },
   define: {
     "process.env.NODE_ENV": '"production"',
   },
@@ -36,7 +41,7 @@ export default defineConfig({
       entry: path.resolve(__dirname, "src/index.ts"),
       name: "HaloComponents",
       formats: ["es", "iife"],
-      fileName: (format) => `halo-components.${format}.js`,
+      fileName: (format) => `index.${format}.js`,
       cssFileName: "style",
     },
     rollupOptions: {
@@ -59,5 +64,15 @@ export default defineConfig({
       },
     },
     sourcemap: true,
+  },
+  test: {
+    // Vitest v4 compatibility: preserve mock call history.
+    // Remove after tests no longer rely on calls from setup or earlier tests.
+    // https://viteplus.dev/guide/vitest-v5#remove-unneeded-compatibility-settings
+    // https://vitest.dev/guide/migration/#clearmocks-is-enabled-by-default
+    clearMocks: false,
+    environment: "jsdom",
+    exclude: [...configDefaults.exclude],
+    root: fileURLToPath(new URL("./", import.meta.url)),
   },
 });

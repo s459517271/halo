@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useEventListener } from "@vueuse/core";
-import { onMounted, ref } from "vue";
+import { useEventListener, useResizeObserver } from "@vueuse/core";
+import { computed, onMounted, ref, shallowRef } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -12,7 +12,8 @@ const props = withDefaults(
 );
 
 const stickyBlock = ref<HTMLElement | null>(null);
-const isSticky = ref(false);
+const resizeTarget = computed(() => stickyBlock.value?.parentElement);
+const isSticky = shallowRef(false);
 
 function computeSticky() {
   if (!stickyBlock.value) return;
@@ -30,11 +31,14 @@ onMounted(() => {
 });
 
 useEventListener("scroll", computeSticky);
+useEventListener("resize", computeSticky);
+useResizeObserver(resizeTarget, computeSticky);
 </script>
 
 <template>
   <div
     ref="stickyBlock"
+    :data-position="position"
     :class="{ 'sticky-element': true, 'sticky-shadow': isSticky }"
   >
     <slot />
@@ -47,7 +51,12 @@ useEventListener("scroll", computeSticky);
   bottom: 0;
 }
 
+/* Keep the focus ring of a control directly above the bar from being covered. */
+.sticky-element[data-position="bottom"] {
+  margin-top: 0.375rem;
+}
+
 .sticky-shadow {
-  box-shadow: 0px -5px 10px -5px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--ui-shadow-up);
 }
 </style>

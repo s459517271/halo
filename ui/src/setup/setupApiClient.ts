@@ -1,10 +1,16 @@
-import { i18n } from "@/locales";
-import { createHTMLContentModal } from "@/utils/modal";
 import { axiosInstance } from "@halo-dev/api-client";
 import { Dialog, Toast } from "@halo-dev/components";
 import type { AxiosError } from "axios";
 import objectHash from "object-hash";
 import { h } from "vue";
+import {
+  isSudoRequiredError,
+  markSudoRetried,
+  requestSudoConfirm,
+  wasSudoRetried,
+} from "@/composables/use-sudo-confirm";
+import { i18n, waitForLanguageReady } from "@/locales";
+import { createHTMLContentModal } from "@/utils/modal";
 
 export interface ProblemDetail {
   detail: string;
@@ -24,6 +30,10 @@ export function setupApiClient() {
         return Promise.reject(error);
       }
 
+      // The first requests now start alongside the initial language load, so
+      // translated error messages have to wait for the locale to be ready.
+      await waitForLanguageReady();
+
       if (/Network Error/.test(error.message)) {
         // @ts-ignore
         Toast.error(i18n.global.t("core.common.toast.network_error"));
@@ -35,6 +45,15 @@ export function setupApiClient() {
       if (!errorResponse) {
         Toast.error(i18n.global.t("core.common.toast.network_error"));
         return Promise.reject(error);
+      }
+
+      if (isSudoRequiredError(error) && !wasSudoRetried(error.config)) {
+        try {
+          await requestSudoConfirm();
+          return axiosInstance.request(markSudoRetried(error.config!));
+        } catch {
+          return Promise.reject(error);
+        }
       }
 
       // Don't show error toast
@@ -70,9 +89,12 @@ export function setupApiClient() {
       // Catch error requests where the response is text/html,
       // which usually comes from a reverse proxy or WAF
 
-      const contentType = error.response?.headers["content-type"];
+      const contentType = error.response?.headers?.["content-type"];
 
-      if (contentType.toLowerCase().includes("text/html")) {
+      if (
+        typeof contentType === "string" &&
+        contentType.toLowerCase().includes("text/html")
+      ) {
         createHTMLContentModal({
           uniqueId: objectHash(error.response?.data || ""),
           title: error.response?.status.toString(),

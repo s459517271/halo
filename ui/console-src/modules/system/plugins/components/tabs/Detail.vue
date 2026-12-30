@@ -1,31 +1,38 @@
 <script lang="ts" setup>
-import { rbacAnnotations } from "@/constants/annotations";
-import { pluginLabels, roleLabels } from "@/constants/labels";
-import { formatDatetime } from "@/utils/date";
-import { usePermission } from "@/utils/permission";
 import {
   PluginStatusPhaseEnum,
   coreApiClient,
+  paginate,
   type Plugin,
   type Role,
+  type RoleV1alpha1ApiListRoleRequest,
 } from "@halo-dev/api-client";
 import {
+  IconMore,
   VAlert,
   VButton,
   VDescription,
   VDescriptionItem,
+  VDropdown,
+  VDropdownDivider,
+  VDropdownItem,
+  VSpace,
   VSwitch,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { useQuery } from "@tanstack/vue-query";
+import { useClipboard } from "@vueuse/core";
 import type { Ref } from "vue";
 import { computed, inject, ref } from "vue";
+import { rbacAnnotations } from "@/constants/annotations";
+import { pluginLabels, roleLabels } from "@/constants/labels";
 import { usePluginLifeCycle } from "../../composables/use-plugin";
 import PluginConditionsModal from "../PluginConditionsModal.vue";
-
-const { currentUserHasPermission } = usePermission();
+import PluginInstallationModal from "../PluginInstallationModal.vue";
 
 const plugin = inject<Ref<Plugin | undefined>>("plugin");
-const { changeStatus, changingStatus } = usePluginLifeCycle(plugin);
+const { changeStatus, changingStatus, reload, resetPluginConfig, uninstall } =
+  usePluginLifeCycle(plugin);
 
 interface RoleTemplateGroup {
   module: string | null | undefined;
@@ -35,23 +42,23 @@ interface RoleTemplateGroup {
 const { data: pluginRoleTemplates } = useQuery({
   queryKey: ["plugin-roles", plugin?.value?.metadata.name],
   queryFn: async () => {
-    const { data } = await coreApiClient.role.listRole({
-      page: 0,
-      size: 0,
-      labelSelector: [
-        `${pluginLabels.NAME}=${plugin?.value?.metadata.name}`,
-        `${roleLabels.TEMPLATE}=true`,
-        "!halo.run/hidden",
-      ],
-    });
-
-    return data.items;
+    return await paginate<RoleV1alpha1ApiListRoleRequest, Role>(
+      (params) => coreApiClient.role.listRole(params),
+      {
+        size: 1000,
+        labelSelector: [
+          `${pluginLabels.NAME}=${plugin?.value?.metadata.name}`,
+          `${roleLabels.TEMPLATE}=true`,
+          "!halo.run/hidden",
+        ],
+      }
+    );
   },
   cacheTime: 0,
   enabled: computed(
     () =>
       !!plugin?.value?.metadata.name &&
-      currentUserHasPermission(["system:roles:view"])
+      utils.permission.has(["system:roles:view"])
   ),
 });
 
@@ -89,6 +96,12 @@ const errorAlertVisible = computed(() => {
 const lastCondition = computed(() => {
   return plugin?.value?.status?.conditions?.[0];
 });
+
+const { copy, copied } = useClipboard({
+  legacy: true,
+});
+
+const pluginUpgradeModalVisible = ref(false);
 </script>
 
 <template>
@@ -97,39 +110,124 @@ const lastCondition = computed(() => {
     :plugin="plugin"
     @close="conditionsModalVisible = false"
   />
-  <div class="overflow-hidden rounded-b-base">
-    <div class="flex items-center justify-between bg-white px-4 py-4 sm:px-6">
+  <div class="rounded-b-base overflow-hidden">
+    <div class="bg-surface flex items-center justify-between px-4 py-4">
       <div>
-        <h3 class="text-lg font-medium leading-6 text-gray-900">
+        <h3 class="text-foreground text-lg leading-6 font-medium">
           {{ $t("core.plugin.detail.header.title") }}
         </h3>
       </div>
-      <div v-permission="['system:plugins:manage']">
+      <div
+        v-permission="['system:plugins:manage']"
+        class="flex items-center gap-2"
+      >
         <VSwitch
           :loading="changingStatus"
           :model-value="plugin?.spec.enabled"
-          @change="changeStatus"
+          @change="changeStatus()"
         />
+        <VDropdown>
+          <VButton
+            :label="$t('core.common.buttons.more')"
+            size="sm"
+            variant="ghost"
+          >
+            <template #icon>
+              <IconMore />
+            </template>
+          </VButton>
+          <template #popper>
+            <VDropdownItem
+              v-if="
+                plugin?.metadata.labels?.[pluginLabels.SYSTEM_RESERVED] !==
+                'true'
+              "
+              @click="pluginUpgradeModalVisible = true"
+            >
+              {{ $t("core.common.buttons.upgrade") }}
+            </VDropdownItem>
+            <VDropdownDivider />
+
+            <VDropdown>
+              <VDropdownItem type="danger">
+                {{ $t("core.common.buttons.uninstall") }}
+              </VDropdownItem>
+              <template #popper>
+                <VDropdownItem
+                  type="danger"
+                  @click="
+                    uninstall({
+                      deleteExtensions: false,
+                      onSuccess: () => {
+                        $router.replace({
+                          name: 'Plugins',
+                        });
+                      },
+                    })
+                  "
+                >
+                  {{ $t("core.common.buttons.uninstall") }}
+                </VDropdownItem>
+                <VDropdownItem
+                  type="danger"
+                  @click="
+                    uninstall({
+                      deleteExtensions: true,
+                      onSuccess: () => {
+                        $router.replace({
+                          name: 'Plugins',
+                        });
+                      },
+                    })
+                  "
+                >
+                  {{
+                    $t(
+                      "core.plugin.operations.uninstall_and_delete_config.button"
+                    )
+                  }}
+                </VDropdownItem>
+              </template>
+            </VDropdown>
+
+            <VDropdownItem type="danger" @click="reload()">
+              {{ $t("core.plugin.operations.reload.button") }}
+            </VDropdownItem>
+            <VDropdownItem type="danger" @click="resetPluginConfig()">
+              {{ $t("core.plugin.operations.reset.button") }}
+            </VDropdownItem>
+          </template>
+        </VDropdown>
       </div>
     </div>
-    <div
-      v-if="errorAlertVisible && lastCondition"
-      class="w-full px-4 pb-2 sm:px-6"
-    >
-      <VAlert type="error" :title="lastCondition.reason" :closable="false">
+    <div v-if="errorAlertVisible && lastCondition" class="w-full px-4 pb-2">
+      <VAlert color="danger" :title="lastCondition.reason" :closable="false">
         <template #description>
           <div class="overflow-x-auto">
             <pre>{{ lastCondition.message }}</pre>
           </div>
         </template>
         <template #actions>
-          <VButton size="sm" @click="conditionsModalVisible = true">
-            {{ $t("core.plugin.detail.operations.view_conditions.button") }}
-          </VButton>
+          <VSpace>
+            <VButton size="sm" @click="conditionsModalVisible = true">
+              {{ $t("core.plugin.detail.operations.view_conditions.button") }}
+            </VButton>
+            <VButton size="sm" @click="copy(lastCondition.message || '')">
+              {{
+                copied
+                  ? $t(
+                      "core.plugin.detail.operations.copy_error_message.copied"
+                    )
+                  : $t(
+                      "core.plugin.detail.operations.copy_error_message.button"
+                    )
+              }}
+            </VButton>
+          </VSpace>
         </template>
       </VAlert>
     </div>
-    <div class="border-t border-gray-200">
+    <div class="border-border border-t">
       <VDescription>
         <VDescriptionItem label="ID" :content="plugin?.metadata.name" />
         <VDescriptionItem
@@ -140,7 +238,7 @@ const lastCondition = computed(() => {
           <a
             v-if="plugin?.spec.author"
             :href="plugin?.spec.author.website"
-            class="hover:text-gray-600"
+            class="hover:text-foreground-secondary rounded-xs"
             target="_blank"
           >
             {{ plugin?.spec.author.name }}
@@ -161,7 +259,7 @@ const lastCondition = computed(() => {
           <a
             v-if="plugin?.spec.homepage"
             :href="plugin?.spec.homepage"
-            class="hover:text-gray-600"
+            class="hover:text-foreground-secondary rounded-xs"
             target="_blank"
           >
             {{ plugin?.spec.homepage }}
@@ -174,7 +272,7 @@ const lastCondition = computed(() => {
           <a
             v-if="plugin?.spec.repo"
             :href="plugin.spec.repo"
-            class="hover:text-gray-600"
+            class="hover:text-foreground-secondary rounded-xs"
             target="_blank"
           >
             {{ plugin.spec.repo }}
@@ -187,7 +285,7 @@ const lastCondition = computed(() => {
           <a
             v-if="plugin?.spec.issues"
             :href="plugin.spec.issues"
-            class="hover:text-gray-600"
+            class="hover:text-foreground-secondary rounded-xs"
             target="_blank"
           >
             {{ plugin.spec.issues }}
@@ -203,7 +301,12 @@ const lastCondition = computed(() => {
             :class="{ 'list-disc': plugin?.spec.license.length > 1 }"
           >
             <li v-for="(license, index) in plugin.spec.license" :key="index">
-              <a v-if="license.url" :href="license.url" target="_blank">
+              <a
+                v-if="license.url"
+                :href="license.url"
+                class="rounded-xs"
+                target="_blank"
+              >
                 {{ license.name }}
               </a>
               <span v-else>
@@ -220,24 +323,24 @@ const lastCondition = computed(() => {
         >
           <dl
             v-if="pluginRoleTemplateGroups.length"
-            class="divide-y divide-gray-100"
+            class="divide-border divide-y"
           >
             <div
               v-for="(group, groupIndex) in pluginRoleTemplateGroups"
               :key="groupIndex"
-              class="rounded bg-gray-50 px-4 py-5 hover:bg-gray-100 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6"
+              class="rounded-base bg-surface-subtle hover:bg-surface-hover px-4 py-5 sm:grid! sm:grid-cols-3 sm:gap-4 sm:px-6!"
             >
-              <dt class="text-sm font-medium text-gray-900">
+              <dt class="text-foreground text-sm font-medium">
                 {{ group.module }}
               </dt>
-              <dd class="mt-1 text-sm text-gray-900 sm:col-span-2 sm:mt-0">
+              <dd class="text-foreground mt-1 text-sm sm:col-span-2 sm:mt-0!">
                 <ul class="space-y-2">
                   <li v-for="(role, index) in group.roles" :key="index">
                     <div
-                      class="inline-flex w-72 cursor-pointer flex-row items-center gap-4 rounded border p-5 hover:border-primary"
+                      class="hover:border-primary rounded-base inline-flex w-72 cursor-pointer flex-row items-center gap-4 border p-5"
                     >
                       <div class="inline-flex flex-col gap-y-3">
-                        <span class="font-medium text-gray-900">
+                        <span class="text-foreground font-medium">
                           {{
                             role.metadata.annotations?.[
                               rbacAnnotations.DISPLAY_NAME
@@ -250,7 +353,7 @@ const lastCondition = computed(() => {
                               rbacAnnotations.DEPENDENCIES
                             ]
                           "
-                          class="text-xs text-gray-400"
+                          class="text-foreground-subtle text-xs"
                         >
                           {{
                             $t("core.role.common.text.dependent_on", {
@@ -275,11 +378,11 @@ const lastCondition = computed(() => {
         </VDescriptionItem>
         <VDescriptionItem
           :label="$t('core.plugin.detail.fields.creation_time')"
-          :content="formatDatetime(plugin?.metadata.creationTimestamp)"
+          :content="utils.date.format(plugin?.metadata.creationTimestamp)"
         />
         <VDescriptionItem
           :label="$t('core.plugin.detail.fields.last_starttime')"
-          :content="formatDatetime(plugin?.status?.lastStartTime)"
+          :content="utils.date.format(plugin?.status?.lastStartTime)"
         />
         <VDescriptionItem
           :label="$t('core.plugin.detail.fields.load_location')"
@@ -288,4 +391,13 @@ const lastCondition = computed(() => {
       </VDescription>
     </div>
   </div>
+
+  <PluginInstallationModal
+    v-if="
+      pluginUpgradeModalVisible &&
+      utils.permission.has(['system:plugins:manage'])
+    "
+    :plugin-to-upgrade="plugin"
+    @close="pluginUpgradeModalVisible = false"
+  />
 </template>

@@ -1,29 +1,22 @@
 package run.halo.app.infra.utils;
 
-import static org.apache.commons.lang3.ObjectUtils.defaultIfNull;
-
-import com.fasterxml.jackson.core.JacksonException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.github.fge.jsonpatch.JsonPatchException;
-import com.github.fge.jsonpatch.mergepatch.JsonMergePatch;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.stream.Collectors;
-import lombok.experimental.UtilityClass;
-import org.springframework.lang.NonNull;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 import run.halo.app.core.extension.Setting;
 import run.halo.app.extension.ConfigMap;
 import run.halo.app.extension.ExtensionClient;
 import run.halo.app.extension.Metadata;
+import run.halo.app.extension.controller.Reconciler.Result;
+import run.halo.app.extension.controller.RequeueException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
-@UtilityClass
-public class SettingUtils {
+public enum SettingUtils {
+    ;
+
     private static final String VALUE_FIELD = "value";
     private static final String NAME_FIELD = "name";
 
@@ -33,7 +26,6 @@ public class SettingUtils {
      * @param setting {@link Setting} extension
      * @return a map of setting default value
      */
-    @NonNull
     public static Map<String, String> settingDefinedDefaultValueMap(Setting setting) {
         List<Setting.SettingForm> forms = setting.getSpec().getForms();
         if (CollectionUtils.isEmpty(forms)) {
@@ -43,16 +35,15 @@ public class SettingUtils {
         for (Setting.SettingForm form : forms) {
             String group = form.getGroup();
             Map<String, JsonNode> groupValue = form.getFormSchema().stream()
-                .map(o -> JsonUtils.DEFAULT_JSON_MAPPER.convertValue(o, JsonNode.class))
-                .filter(jsonNode -> jsonNode.isObject() && jsonNode.has(NAME_FIELD)
-                    && jsonNode.has(VALUE_FIELD))
-                .map(jsonNode -> {
-                    String name = jsonNode.get(NAME_FIELD).asText();
-                    JsonNode value = jsonNode.get(VALUE_FIELD);
-                    return Map.entry(name, value);
-                })
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-            data.put(group, JsonUtils.objectToJson(groupValue));
+                    .map(o -> JacksonUtils.MAPPER.convertValue(o, JsonNode.class))
+                    .filter(jsonNode -> jsonNode.isObject() && jsonNode.has(NAME_FIELD) && jsonNode.has(VALUE_FIELD))
+                    .map(jsonNode -> {
+                        String name = jsonNode.get(NAME_FIELD).asString();
+                        JsonNode value = jsonNode.get(VALUE_FIELD);
+                        return Map.entry(name, value);
+                    })
+                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+            data.put(group, JacksonUtils.MAPPER.writeValueAsString(groupValue));
         }
         return data;
     }
@@ -64,34 +55,42 @@ public class SettingUtils {
      * @param settingName a name for {@link Setting}
      * @param configMapName a name for {@link ConfigMap}
      */
-    public static void createOrUpdateConfigMap(ExtensionClient client, String settingName,
-        String configMapName) {
+    public static void createOrUpdateConfigMap(ExtensionClient client, String settingName, String configMapName) {
         Assert.notNull(client, "Extension client must not be null");
         Assert.hasText(settingName, "Setting name must not be blank");
         Assert.hasText(configMapName, "Config map name must not be blank");
 
         client.fetch(Setting.class, settingName)
-            .ifPresent(setting -> {
-                final var source = SettingUtils.settingDefinedDefaultValueMap(setting);
-                client.fetch(ConfigMap.class, configMapName)
-                    .ifPresentOrElse(configMap -> {
-                        Map<String, String> modified = defaultIfNull(configMap.getData(), Map.of());
-                        final var oldData = JsonUtils.deepCopy(modified);
+                .ifPresentOrElse(
+                        setting -> {
+                            final var source = SettingUtils.settingDefinedDefaultValueMap(setting);
+                            client.fetch(ConfigMap.class, configMapName)
+                                    .ifPresentOrElse(
+                                            configMap -> {
+                                                Map<String, String> modified =
+                                                        Objects.requireNonNullElse(configMap.getData(), Map.of());
+                                                var copy = new HashMap<>(modified);
 
-                        Map<String, String> merged = SettingUtils.mergePatch(modified, source);
-                        configMap.setData(merged);
+                                                var merged = SettingUtils.mergePatch(modified, source);
+                                                configMap.setData(merged);
 
-                        if (!Objects.equals(oldData, configMap.getData())) {
-                            client.update(configMap);
-                        }
-                    }, () -> {
-                        ConfigMap configMap = new ConfigMap();
-                        configMap.setMetadata(new Metadata());
-                        configMap.getMetadata().setName(configMapName);
-                        configMap.setData(source);
-                        client.create(configMap);
-                    });
-            });
+                                                if (!Objects.equals(copy, configMap.getData())) {
+                                                    client.update(configMap);
+                                                }
+                                            },
+                                            () -> {
+                                                ConfigMap configMap = new ConfigMap();
+                                                configMap.setMetadata(new Metadata());
+                                                configMap.getMetadata().setName(configMapName);
+                                                configMap.setData(source);
+                                                client.create(configMap);
+                                            });
+                        },
+                        () -> {
+                            // requeue if setting was not found
+                            throw new RequeueException(
+                                    Result.requeue(null), "Theme setting %s was not found".formatted(settingName));
+                        });
     }
 
     public static ConfigMap populateDefaultConfig(Setting setting, String configMapName) {
@@ -104,27 +103,19 @@ public class SettingUtils {
     }
 
     /**
-     * Construct a JsonMergePatch from a difference between two Maps and apply patch to
-     * {@code source}.
+     * Applies an RFC 7396 JSON Merge Patch built from {@code modified} to {@code source}.
      *
      * @param modified the modified object
      * @param source the source object
      * @return patched map object
+     * @see JacksonUtils#mergePatch(JsonNode, JsonNode)
      */
-    public static Map<String, String> mergePatch(Map<String, String> modified,
-        Map<String, String> source) {
-        JsonNode modifiedJson = mapToJsonNode(modified);
+    public static Map<String, String> mergePatch(Map<String, String> modified, Map<String, String> source) {
+        var patch = mapToObjectNode(modified);
         // original
-        JsonNode sourceJson = mapToJsonNode(source);
-        try {
-            // patch
-            JsonMergePatch jsonMergePatch = JsonMergePatch.fromJson(modifiedJson);
-            // apply patch to original
-            JsonNode patchedNode = jsonMergePatch.apply(sourceJson);
-            return jsonNodeToStringMap(patchedNode);
-        } catch (JsonPatchException e) {
-            throw new JsonParseException(e);
-        }
+        var target = mapToObjectNode(source);
+        var patchedNode = JacksonUtils.mergePatch(target, patch);
+        return jsonNodeToStringMap(patchedNode);
     }
 
     /**
@@ -135,9 +126,9 @@ public class SettingUtils {
      */
     public static ObjectNode settingConfigToJson(ConfigMap configMap) {
         if (configMap.getData() == null) {
-            return JsonNodeFactory.instance.objectNode();
+            return JacksonUtils.MAPPER.createObjectNode();
         }
-        return mapToJsonNode(configMap.getData());
+        return mapToObjectNode(configMap.getData());
     }
 
     /**
@@ -150,47 +141,47 @@ public class SettingUtils {
         return jsonNodeToStringMap(node);
     }
 
-    ObjectNode mapToJsonNode(Map<String, String> map) {
-        ObjectNode objectNode = JsonNodeFactory.instance.objectNode();
+    /**
+     * Convert {@code Map<String, String>} to {@link ObjectNode}.
+     *
+     * @param map source map
+     * @return ObjectNode
+     */
+    private static ObjectNode mapToObjectNode(Map<String, String> map) {
+        var objectNode = JacksonUtils.MAPPER.createObjectNode();
         map.forEach((k, v) -> {
-            if (isJson(v)) {
-                JsonNode value = JsonUtils.jsonToObject(v, JsonNode.class);
-                objectNode.set(k, value);
+            if (v == null) {
+                objectNode.putNull(k);
                 return;
             }
-            objectNode.put(k, v);
+            try {
+                var value = JacksonUtils.MAPPER.readTree(v);
+                objectNode.set(k, value);
+            } catch (JacksonException ignored) {
+                // ignore exception and put as text
+                objectNode.put(k, v);
+            }
         });
         return objectNode;
     }
 
-    Map<String, String> jsonNodeToStringMap(JsonNode node) {
+    private static Map<String, String> jsonNodeToStringMap(JsonNode node) {
         Map<String, String> stringMap = new LinkedHashMap<>();
-        node.fields().forEachRemaining(entry -> {
-            String k = entry.getKey();
-            JsonNode v = entry.getValue();
+        node.forEachEntry((k, v) -> {
             if (v == null || v.isNull() || v.isMissingNode()) {
                 stringMap.put(k, null);
                 return;
             }
-            if (v.isTextual()) {
-                stringMap.put(k, v.asText());
+            if (v.isString()) {
+                stringMap.put(k, v.asString());
                 return;
             }
-            if (v.isContainerNode()) {
-                stringMap.put(k, JsonUtils.objectToJson(v));
+            if (v.isContainer()) {
+                stringMap.put(k, v.toString());
                 return;
             }
-            stringMap.put(k, v.asText());
+            stringMap.put(k, v.asString());
         });
         return stringMap;
-    }
-
-    boolean isJson(String jsonString) {
-        try {
-            JsonUtils.DEFAULT_JSON_MAPPER.readTree(jsonString);
-            return true;
-        } catch (JacksonException e) {
-            return false;
-        }
     }
 }

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
-import type { Info } from "@/types";
 import { VAlert } from "@halo-dev/components";
+import type { Info } from "@halo-dev/ui-shared";
 import { useQuery } from "@tanstack/vue-query";
 import axios from "axios";
 
@@ -19,7 +19,7 @@ const { data: info } = useQuery<Info>({
   <VAlert
     v-if="info?.database.name.startsWith('H2')"
     class="mt-3"
-    type="warning"
+    color="warning"
     :title="$t('core.components.h2_warning_alert.title')"
     :closable="false"
   >

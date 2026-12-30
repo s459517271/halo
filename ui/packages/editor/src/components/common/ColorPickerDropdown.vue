@@ -1,29 +1,19 @@
 <script lang="ts" setup>
-import { i18n } from "@/locales";
 import type { Payload } from "@ckpack/vue-color";
 import { Sketch } from "@ckpack/vue-color";
-import { Dropdown as VDropdown } from "floating-vue";
+import { VPopover } from "@halo-dev/components";
 import tailwindcssColors from "tailwindcss/colors";
-import MdiChevronRight from "~icons/mdi/chevron-right";
-import MdiPalette from "~icons/mdi/palette";
+import MingcutePaletteLine from "~icons/mingcute/palette-line";
+import MingcuteRightLine from "~icons/mingcute/right-line";
+import { i18n } from "@/locales";
 
 interface Color {
   color: string;
   name: string;
 }
 
-withDefaults(
-  defineProps<{
-    modelValue?: string;
-  }>(),
-  {
-    modelValue: undefined,
-  }
-);
-
-const emit = defineEmits<{
-  (emit: "update:modelValue", value?: string): void;
-}>();
+const modelValue = defineModel<string | undefined>({ default: undefined });
+const shown = defineModel<boolean>("shown", { default: false });
 
 function getColors(): Color[] {
   const result: Color[] = [];
@@ -69,7 +59,7 @@ function getColors(): Color[] {
 }
 
 function handleSetColor(color: string) {
-  emit("update:modelValue", color);
+  modelValue.value = color;
 }
 
 function onColorChange(color: Payload) {
@@ -78,41 +68,50 @@ function onColorChange(color: Payload) {
 </script>
 
 <template>
-  <VDropdown class="inline-flex items-center">
+  <VPopover v-model:open="shown" :offset="4" :close-on-focus-outside="false">
     <slot />
-    <template #popper>
+    <template #content>
       <slot name="prefix" />
       <div class="grid grid-cols-9 gap-1.5 p-2 pt-1">
-        <div
+        <button
           v-for="item in getColors()"
           :key="item.color"
           :style="{ backgroundColor: item.color }"
-          class="h-5 w-5 cursor-pointer rounded-sm ring-gray-300 ring-offset-1 hover:ring-1"
+          :aria-label="item.name"
+          :aria-pressed="modelValue === item.color"
+          class="ring-offset-surface ring-border focus-visible:ring-ring size-5 cursor-pointer rounded-xs ring-offset-1 hover:ring-1 focus-visible:ring-2 focus-visible:outline-hidden"
           :title="item.name"
+          type="button"
           @click="handleSetColor(item.color)"
-        ></div>
+        ></button>
       </div>
 
-      <VDropdown placement="right">
+      <VPopover
+        placement="right"
+        :offset="4"
+        content-class="!p-0"
+        :close-on-focus-outside="false"
+      >
         <div class="p-1">
-          <div
-            class="flex cursor-pointer items-center justify-between rounded p-1 hover:bg-gray-100"
+          <button
+            type="button"
+            class="text-foreground-secondary hover:bg-surface-hover hover:text-foreground focus-visible:ring-ring flex w-full cursor-pointer items-center justify-between rounded-sm p-1 text-left text-xs focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
           >
-            <div class="inline-flex items-center gap-2">
-              <MdiPalette />
-              <span class="text-xs text-gray-600">
+            <span class="inline-flex items-center gap-2">
+              <MingcutePaletteLine aria-hidden="true" />
+              <span>
                 {{ i18n.global.t("editor.components.color_picker.more_color") }}
               </span>
-            </div>
-            <div>
-              <MdiChevronRight />
-            </div>
-          </div>
+            </span>
+            <span>
+              <MingcuteRightLine aria-hidden="true" />
+            </span>
+          </button>
         </div>
-        <template #popper>
+        <template #content>
           <Sketch model-value="#000" @update:model-value="onColorChange" />
         </template>
-      </VDropdown>
+      </VPopover>
     </template>
-  </VDropdown>
+  </VPopover>
 </template>

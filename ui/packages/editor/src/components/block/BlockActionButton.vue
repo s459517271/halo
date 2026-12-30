@@ -1,36 +1,52 @@
 <script lang="ts" setup>
-import { vTooltip } from "floating-vue";
+import { vTooltip } from "@halo-dev/components";
 
 withDefaults(
   defineProps<{
     tooltip?: string;
     selected?: boolean;
+    disabled?: boolean;
+    isActive?: boolean;
+    visible?: boolean;
   }>(),
   {
     tooltip: undefined,
     selected: false,
+    disabled: false,
+    isActive: false,
+    visible: true,
   }
 );
 </script>
 
 <template>
-  <div
+  <button
+    v-if="visible"
     v-tooltip="tooltip"
+    type="button"
     class="editor-block__actions-button"
     :class="{
       'editor-block__actions-button--selected': selected,
+      'editor-block__actions-button--active': isActive,
     }"
+    :disabled="disabled"
   >
     <slot name="icon" />
-  </div>
+  </button>
 </template>
 
-<style lang="scss">
-.editor-block__actions-button {
-  @apply cursor-pointer rounded-md bg-gray-50 p-1.5 hover:bg-gray-200;
+<style>
+@reference "../../styles/tailwind.css";
 
-  &--selected {
-    @apply bg-gray-200;
+.editor-block__actions-button {
+  @apply text-foreground-secondary hover:bg-surface-hover active:!bg-surface-pressed inline-flex size-8 items-center justify-center rounded-md text-lg;
+
+  &.editor-block__actions-button--selected {
+    @apply bg-surface-selected;
+  }
+
+  &.editor-block__actions-button--active {
+    @apply bg-surface-selected;
   }
 }
 </style>

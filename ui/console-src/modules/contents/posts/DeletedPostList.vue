@@ -1,15 +1,15 @@
 <script lang="ts" setup>
-import PostContributorList from "@/components/user/PostContributorList.vue";
-import { formatDatetime, relativeTimeTo } from "@/utils/date";
-import { usePermission } from "@/utils/permission";
-import { generateThumbnailUrl } from "@/utils/thumbnail";
 import type { ListedPost, Post } from "@halo-dev/api-client";
-import { consoleApiClient, coreApiClient } from "@halo-dev/api-client";
+import {
+  consoleApiClient,
+  coreApiClient,
+  GetThumbnailByUriSizeEnum,
+} from "@halo-dev/api-client";
 import {
   Dialog,
   IconAddCircle,
   IconDeleteBin,
-  IconRefreshLine,
+  IconHistoryLine,
   Toast,
   VButton,
   VCard,
@@ -18,27 +18,37 @@ import {
   VEntity,
   VEntityContainer,
   VEntityField,
+  VListToolbar,
   VLoading,
+  VPageShell,
   VPageHeader,
   VPagination,
   VSpace,
   VStatusDot,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { useQuery } from "@tanstack/vue-query";
-import { chunk } from "lodash-es";
-import { ref, watch } from "vue";
+import { useRouteQuery } from "@vueuse/router";
+import { chunk } from "es-toolkit";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import PostContributorList from "@/components/user/PostContributorList.vue";
 import PostTag from "./tags/components/PostTag.vue";
 
-const { currentUserHasPermission } = usePermission();
 const { t } = useI18n();
 
-const checkedAll = ref(false);
 const selectedPostNames = ref<string[]>([]);
-const keyword = ref("");
+const canManagePosts = computed(() =>
+  utils.permission.has(["system:posts:manage"])
+);
 
-const page = ref(1);
-const size = ref(20);
+const page = useRouteQuery<number>("page", 1, {
+  transform: Number,
+});
+const size = useRouteQuery<number>("size", 20, {
+  transform: Number,
+});
+const keyword = useRouteQuery<string>("keyword", "");
 const total = ref(0);
 
 const {
@@ -73,9 +83,25 @@ const checkSelection = (post: Post) => {
   return selectedPostNames.value.includes(post.metadata.name);
 };
 
-const handleCheckAllChange = (e: Event) => {
-  const { checked } = e.target as HTMLInputElement;
+watch(
+  () => posts.value,
+  (items) => {
+    if (!items || !selectedPostNames.value.length) {
+      return;
+    }
 
+    const visibleNames = new Set(items.map((item) => item.post.metadata.name));
+    const next = selectedPostNames.value.filter((name) =>
+      visibleNames.has(name)
+    );
+
+    if (next.length !== selectedPostNames.value.length) {
+      selectedPostNames.value = next;
+    }
+  }
+);
+
+const handleSelectAllChange = (checked: boolean) => {
   if (checked) {
     selectedPostNames.value =
       posts.value?.map((post) => {
@@ -91,8 +117,6 @@ const handleDeletePermanently = async (post: Post) => {
     title: t("core.deleted_post.operations.delete.title"),
     description: t("core.deleted_post.operations.delete.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       await coreApiClient.content.post.deletePost({
         name: post.metadata.name,
@@ -109,8 +133,6 @@ const handleDeletePermanentlyInBatch = async () => {
     title: t("core.deleted_post.operations.delete_in_batch.title"),
     description: t("core.deleted_post.operations.delete_in_batch.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       const chunks = chunk(selectedPostNames.value, 5);
 
@@ -136,8 +158,6 @@ const handleRecovery = async (post: Post) => {
   Dialog.warning({
     title: t("core.deleted_post.operations.recovery.title"),
     description: t("core.deleted_post.operations.recovery.description"),
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       await coreApiClient.content.post.patchPost({
         name: post.metadata.name,
@@ -163,8 +183,6 @@ const handleRecoveryInBatch = async () => {
     description: t(
       "core.deleted_post.operations.recovery_in_batch.description"
     ),
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       const chunks = chunk(selectedPostNames.value, 5);
 
@@ -201,10 +219,6 @@ const handleRecoveryInBatch = async () => {
   });
 };
 
-watch(selectedPostNames, (newValue) => {
-  checkedAll.value = newValue.length === posts.value?.length;
-});
-
 watch(
   () => keyword.value,
   () => {
@@ -213,70 +227,65 @@ watch(
 );
 </script>
 <template>
-  <VPageHeader :title="$t('core.deleted_post.title')">
-    <template #icon>
-      <IconDeleteBin class="text-green-600" />
-    </template>
-    <template #actions>
-      <VButton :route="{ name: 'Posts' }" size="sm">
-        {{ $t("core.common.buttons.back") }}
-      </VButton>
-      <VButton
-        v-permission="['system:posts:manage']"
-        :route="{ name: 'PostEditor' }"
-        type="secondary"
-      >
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.deleted_post.title')">
         <template #icon>
-          <IconAddCircle />
+          <IconDeleteBin class="text-success-strong" />
         </template>
-        {{ $t("core.common.buttons.new") }}
-      </VButton>
-    </template>
-  </VPageHeader>
-
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
-      <template #header>
-        <div class="block w-full bg-gray-50 px-4 py-3">
-          <div
-            class="relative flex flex-col flex-wrap items-start gap-4 sm:flex-row sm:items-center"
+        <template #actions>
+          <VButton
+            v-permission="['system:posts:manage']"
+            :route="{ name: 'PostEditor' }"
+            color="primary"
           >
-            <div
-              v-permission="['system:posts:manage']"
-              class="hidden items-center sm:flex"
+            <template #icon>
+              <IconAddCircle />
+            </template>
+            {{ $t("core.common.buttons.new") }}
+          </VButton>
+        </template>
+      </VPageHeader>
+    </template>
+
+    <VCard flush>
+      <template #toolbar>
+        <VListToolbar
+          :selectable="canManagePosts"
+          :selected-count="selectedPostNames.length"
+          :item-count="posts?.length || 0"
+          :refreshing="isFetching"
+          batch-actions-placement="action-bar"
+          @select-all-change="handleSelectAllChange"
+          @clear-selection="selectedPostNames = []"
+          @refresh="refetch"
+        >
+          <template #search>
+            <SearchInput v-model="keyword" />
+          </template>
+          <template #batchActions>
+            <VButton
+              color="primary"
+              variant="soft"
+              @click="handleRecoveryInBatch"
             >
-              <input
-                v-model="checkedAll"
-                type="checkbox"
-                @change="handleCheckAllChange"
-              />
-            </div>
-            <div class="flex w-full flex-1 items-center sm:w-auto">
-              <SearchInput v-if="!selectedPostNames.length" v-model="keyword" />
-              <VSpace v-else>
-                <VButton type="danger" @click="handleDeletePermanentlyInBatch">
-                  {{ $t("core.common.buttons.delete_permanently") }}
-                </VButton>
-                <VButton type="default" @click="handleRecoveryInBatch">
-                  {{ $t("core.common.buttons.recovery") }}
-                </VButton>
-              </VSpace>
-            </div>
-            <VSpace spacing="lg" class="flex-wrap">
-              <div class="flex flex-row gap-2">
-                <div
-                  class="group cursor-pointer rounded p-1 hover:bg-gray-200"
-                  @click="refetch()"
-                >
-                  <IconRefreshLine
-                    :class="{ 'animate-spin text-gray-900': isFetching }"
-                    class="h-4 w-4 text-gray-600 group-hover:text-gray-900"
-                  />
-                </div>
-              </div>
-            </VSpace>
-          </div>
-        </div>
+              <template #icon>
+                <IconHistoryLine />
+              </template>
+              {{ $t("core.common.buttons.restore") }}
+            </VButton>
+            <VButton
+              color="danger"
+              variant="ghost"
+              @click="handleDeletePermanentlyInBatch"
+            >
+              <template #icon>
+                <IconDeleteBin />
+              </template>
+              {{ $t("core.common.buttons.delete_permanently") }}
+            </VButton>
+          </template>
+        </VListToolbar>
       </template>
 
       <VLoading v-if="isLoading" />
@@ -288,11 +297,11 @@ watch(
         >
           <template #actions>
             <VSpace>
-              <VButton @click="refetch">
-                {{ $t("core.common.buttons.refresh") }}
-              </VButton>
-              <VButton :route="{ name: 'Posts' }" type="secondary">
+              <VButton :route="{ name: 'Posts' }" color="primary">
                 {{ $t("core.common.buttons.back") }}
+              </VButton>
+              <VButton @click="refetch()">
+                {{ $t("core.common.buttons.refresh") }}
               </VButton>
             </VSpace>
           </template>
@@ -307,7 +316,7 @@ watch(
             :is-selected="checkSelection(post.post)"
           >
             <template
-              v-if="currentUserHasPermission(['system:posts:manage'])"
+              v-if="utils.permission.has(['system:posts:manage'])"
               #checkbox
             >
               <input
@@ -321,11 +330,22 @@ watch(
               <VEntityField v-if="post.post.spec.cover">
                 <template #description>
                   <div
-                    class="aspect-h-2 aspect-w-3 w-20 overflow-hidden rounded-md"
+                    class="relative aspect-[3/2] w-20 overflow-hidden rounded-md"
                   >
                     <img
-                      class="h-full w-full object-cover"
-                      :src="generateThumbnailUrl(post.post.spec.cover, 's')"
+                      class="absolute inset-0 size-full object-cover"
+                      :src="
+                        utils.attachment.getThumbnailUrl(
+                          post.post.spec.cover,
+                          GetThumbnailByUriSizeEnum.S
+                        )
+                      "
+                      @error="
+                        utils.attachment.handleThumbnailError(
+                          $event,
+                          post.post.spec.cover
+                        )
+                      "
                     />
                   </div>
                 </template>
@@ -333,28 +353,28 @@ watch(
               <VEntityField :title="post.post.spec.title" max-width="30rem">
                 <template #description>
                   <div class="flex flex-col gap-1.5">
-                    <VSpace class="flex-wrap !gap-y-1">
+                    <VSpace wrap :spacing="[10, 4]">
                       <p
                         v-if="post.categories.length"
-                        class="inline-flex flex-wrap gap-1 text-xs text-gray-500"
+                        class="text-foreground-muted inline-flex flex-wrap gap-1 text-xs"
                       >
                         {{ $t("core.post.list.fields.categories") }}
                         <span
                           v-for="(category, categoryIndex) in post.categories"
                           :key="categoryIndex"
-                          class="cursor-pointer hover:text-gray-900"
+                          class="hover:text-foreground cursor-pointer"
                         >
                           {{ category.spec.displayName }}
                         </span>
                       </p>
-                      <span class="text-xs text-gray-500">
+                      <span class="text-foreground-muted text-xs">
                         {{
                           $t("core.post.list.fields.visits", {
                             visits: post.stats.visit,
                           })
                         }}
                       </span>
-                      <span class="text-xs text-gray-500">
+                      <span class="text-foreground-muted text-xs">
                         {{
                           $t("core.post.list.fields.comments", {
                             comments: post.stats.totalComment || 0,
@@ -362,7 +382,7 @@ watch(
                         }}
                       </span>
                     </VSpace>
-                    <VSpace v-if="post.tags.length" class="flex-wrap">
+                    <VSpace v-if="post.tags.length" wrap>
                       <PostTag
                         v-for="(tag, tagIndex) in post.tags"
                         :key="tagIndex"
@@ -386,8 +406,8 @@ watch(
               <VEntityField v-if="!post?.post?.spec.deleted">
                 <template #description>
                   <VStatusDot
-                    v-tooltip="$t('core.common.tooltips.recovering')"
-                    state="success"
+                    :label="$t('core.common.tooltips.recovering')"
+                    color="info"
                     animate
                   />
                 </template>
@@ -395,21 +415,21 @@ watch(
               <VEntityField v-if="post?.post?.metadata.deletionTimestamp">
                 <template #description>
                   <VStatusDot
-                    v-tooltip="$t('core.common.status.deleting')"
-                    state="warning"
+                    :label="$t('core.common.status.deleting')"
+                    color="warning"
                     animate
                   />
                 </template>
               </VEntityField>
               <VEntityField
                 v-if="post.post.spec.publishTime"
-                v-tooltip="formatDatetime(post.post.spec.publishTime)"
-                :description="relativeTimeTo(post.post.spec.publishTime)"
+                v-tooltip="utils.date.format(post.post.spec.publishTime)"
+                :description="utils.date.timeAgo(post.post.spec.publishTime)"
               >
               </VEntityField>
             </template>
             <template
-              v-if="currentUserHasPermission(['system:posts:manage'])"
+              v-if="utils.permission.has(['system:posts:manage'])"
               #dropdownItems
             >
               <VDropdownItem
@@ -419,7 +439,7 @@ watch(
                 {{ $t("core.common.buttons.delete_permanently") }}
               </VDropdownItem>
               <VDropdownItem @click="handleRecovery(post.post)">
-                {{ $t("core.common.buttons.recovery") }}
+                {{ $t("core.common.buttons.restore") }}
               </VDropdownItem>
             </template>
           </VEntity>
@@ -430,15 +450,10 @@ watch(
         <VPagination
           v-model:page="page"
           v-model:size="size"
-          :page-label="$t('core.components.pagination.page_label')"
-          :size-label="$t('core.components.pagination.size_label')"
-          :total-label="
-            $t('core.components.pagination.total_label', { total: total })
-          "
           :total="total"
           :size-options="[20, 30, 50, 100]"
         />
       </template>
     </VCard>
-  </div>
+  </VPageShell>
 </template>

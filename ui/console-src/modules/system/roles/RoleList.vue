@@ -1,9 +1,9 @@
 <script lang="ts" setup>
-// core libs
-import type { Role, RoleList } from "@halo-dev/api-client";
-import { computed, ref } from "vue";
-
-// components
+import type {
+  Role,
+  RoleV1alpha1ApiListRoleRequest,
+} from "@halo-dev/api-client";
+import { coreApiClient, paginate } from "@halo-dev/api-client";
 import {
   Dialog,
   IconAddCircle,
@@ -12,31 +12,30 @@ import {
   VButton,
   VCard,
   VDropdownItem,
+  VEmpty,
   VEntity,
   VEntityContainer,
   VEntityField,
+  VListToolbar,
   VLoading,
+  VPageShell,
   VPageHeader,
+  VSpace,
   VStatusDot,
   VTag,
 } from "@halo-dev/components";
-import RoleEditingModal from "./components/RoleEditingModal.vue";
-
-// constants
-import { rbacAnnotations } from "@/constants/annotations";
-import { formatDatetime } from "@/utils/date";
-
-// libs
-import { SUPER_ROLE_NAME } from "@/constants/constants";
-import { roleLabels } from "@/constants/labels";
-import { usePermission } from "@/utils/permission";
-import { resolveDeepDependencies } from "@/utils/role";
-import { coreApiClient } from "@halo-dev/api-client";
+import { utils } from "@halo-dev/ui-shared";
 import { useQuery } from "@tanstack/vue-query";
 import Fuse from "fuse.js";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { rbacAnnotations } from "@/constants/annotations";
+import { SUPER_ROLE_NAME } from "@/constants/constants";
+import { roleLabels } from "@/constants/labels";
+import { resolveDeepDependencies } from "@/utils/role";
+import { useFetchRoleTemplates } from "../users/composables/use-role";
+import RoleEditingModal from "./components/RoleEditingModal.vue";
 
-const { currentUserHasPermission } = usePermission();
 const { t } = useI18n();
 
 const editingModal = ref<boolean>(false);
@@ -44,40 +43,32 @@ const selectedRole = ref<Role>();
 
 let fuse: Fuse<Role> | undefined = undefined;
 
-const { data: roleTemplates } = useQuery({
-  queryKey: ["role-templates"],
-  queryFn: async () => {
-    const { data } = await coreApiClient.role.listRole({
-      page: 0,
-      size: 0,
-      labelSelector: [`${roleLabels.TEMPLATE}=true`, "!halo.run/hidden"],
-    });
-    return data.items;
-  },
-});
+const { data: roleTemplates } = useFetchRoleTemplates();
 
 const {
   data: roles,
   isLoading,
+  isFetching,
   refetch,
-} = useQuery<RoleList>({
+} = useQuery<Role[]>({
   queryKey: ["roles"],
   queryFn: async () => {
-    const { data } = await coreApiClient.role.listRole({
-      page: 0,
-      size: 0,
-      labelSelector: [`!${roleLabels.TEMPLATE}`],
-    });
-    return data;
+    return await paginate<RoleV1alpha1ApiListRoleRequest, Role>(
+      (params) => coreApiClient.role.listRole(params),
+      {
+        size: 1000,
+        labelSelector: [`!${roleLabels.TEMPLATE}`],
+      }
+    );
   },
   refetchInterval(data) {
-    const hasDeletingRole = data?.items.some(
+    const hasDeletingRole = data?.some(
       (item) => !!item.metadata.deletionTimestamp
     );
     return hasDeletingRole ? 1000 : false;
   },
   onSuccess(data) {
-    fuse = new Fuse(data.items, {
+    fuse = new Fuse(data, {
       keys: [
         {
           name: "displayName",
@@ -98,9 +89,11 @@ const {
 
 const keyword = ref("");
 
+const hasSearchKeyword = computed(() => !!keyword.value.trim());
+
 const searchResults = computed(() => {
   if (!fuse || !keyword.value) {
-    return roles.value?.items || [];
+    return roles.value || [];
   }
 
   return fuse?.search(keyword.value).map((item) => item.item);
@@ -155,12 +148,17 @@ const handleCloneRole = async (role: Role) => {
 
   // 如果是超级管理员角色，那么需要获取到所有角色模板并填充到表单
   if (role.metadata.name === SUPER_ROLE_NAME) {
-    const { data } = await coreApiClient.role.listRole({
-      page: 0,
-      size: 0,
+    const allRoleTemplates = await paginate<
+      RoleV1alpha1ApiListRoleRequest,
+      Role
+    >((params) => coreApiClient.role.listRole(params), {
+      size: 1000,
       labelSelector: [`${roleLabels.TEMPLATE}=true`, "!halo.run/hidden"],
     });
-    const roleTemplateNames = data.items.map((item) => item.metadata.name);
+
+    const roleTemplateNames = allRoleTemplates.map(
+      (item) => item.metadata.name
+    );
     if (roleToCreate.metadata.annotations) {
       roleToCreate.metadata.annotations[rbacAnnotations.DEPENDENCIES] =
         JSON.stringify(roleTemplateNames);
@@ -180,8 +178,6 @@ const handleDelete = async (role: Role) => {
     title: t("core.role.operations.delete.title"),
     description: t("core.role.operations.delete.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       try {
         await coreApiClient.role.deleteRole({
@@ -205,42 +201,80 @@ const handleDelete = async (role: Role) => {
     @close="onEditingModalClose"
   />
 
-  <VPageHeader :title="$t('core.role.title')">
-    <template #icon>
-      <IconShieldUser />
-    </template>
-    <template #actions>
-      <VButton
-        v-permission="['system:roles:manage']"
-        type="secondary"
-        @click="editingModal = true"
-      >
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.role.title')">
         <template #icon>
-          <IconAddCircle />
+          <IconShieldUser />
         </template>
-        {{ $t("core.common.buttons.new") }}
-      </VButton>
-    </template>
-  </VPageHeader>
-
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
-      <template #header>
-        <div class="block w-full bg-gray-50 px-4 py-3">
-          <div
-            class="relative flex flex-col items-start sm:flex-row sm:items-center"
+        <template #actions>
+          <VButton
+            v-permission="['system:roles:manage']"
+            color="primary"
+            @click="editingModal = true"
           >
-            <div class="flex w-full flex-1 sm:w-auto">
-              <FormKit
-                v-model="keyword"
-                :placeholder="$t('core.common.placeholder.search')"
-                type="text"
-              ></FormKit>
-            </div>
-          </div>
-        </div>
+            <template #icon>
+              <IconAddCircle />
+            </template>
+            {{ $t("core.common.buttons.new") }}
+          </VButton>
+        </template>
+      </VPageHeader>
+    </template>
+
+    <VCard flush>
+      <template #toolbar>
+        <VListToolbar
+          :selectable="false"
+          :refreshing="isFetching"
+          @refresh="refetch"
+        >
+          <template #search>
+            <SearchInput v-model="keyword" sync />
+          </template>
+        </VListToolbar>
       </template>
       <VLoading v-if="isLoading" />
+      <Transition v-else-if="!searchResults.length" appear name="fade">
+        <VEmpty
+          :message="
+            hasSearchKeyword
+              ? $t('core.role.empty.filtered.message')
+              : $t('core.role.empty.message')
+          "
+          :title="
+            hasSearchKeyword
+              ? $t('core.role.empty.filtered.title')
+              : $t('core.role.empty.title')
+          "
+        >
+          <template #actions>
+            <VSpace>
+              <VButton
+                v-if="hasSearchKeyword"
+                color="primary"
+                @click="keyword = ''"
+              >
+                {{ $t("core.role.empty.clear_search") }}
+              </VButton>
+              <VButton
+                v-else
+                v-permission="['system:roles:manage']"
+                color="primary"
+                @click="editingModal = true"
+              >
+                <template #icon>
+                  <IconAddCircle />
+                </template>
+                {{ $t("core.common.buttons.new") }}
+              </VButton>
+              <VButton @click="refetch()">
+                {{ $t("core.common.buttons.refresh") }}
+              </VButton>
+            </VSpace>
+          </template>
+        </VEmpty>
+      </Transition>
       <Transition v-else appear name="fade">
         <VEntityContainer>
           <VEntity v-for="role in searchResults" :key="role.metadata.name">
@@ -276,22 +310,24 @@ const handleDelete = async (role: Role) => {
               <VEntityField v-if="role.metadata.deletionTimestamp">
                 <template #description>
                   <VStatusDot
-                    v-tooltip="$t('core.common.status.deleting')"
-                    state="warning"
+                    :label="$t('core.common.status.deleting')"
+                    color="warning"
                     animate
                   />
                 </template>
               </VEntityField>
               <VEntityField>
                 <template #description>
-                  <span class="truncate text-xs tabular-nums text-gray-500">
-                    {{ formatDatetime(role.metadata.creationTimestamp) }}
+                  <span
+                    class="text-foreground-muted truncate text-xs tabular-nums"
+                  >
+                    {{ utils.date.format(role.metadata.creationTimestamp) }}
                   </span>
                 </template>
               </VEntityField>
             </template>
             <template
-              v-if="currentUserHasPermission(['system:roles:manage'])"
+              v-if="utils.permission.has(['system:roles:manage'])"
               #dropdownItems
             >
               <VDropdownItem
@@ -317,5 +353,5 @@ const handleDelete = async (role: Role) => {
         </VEntityContainer>
       </Transition>
     </VCard>
-  </div>
+  </VPageShell>
 </template>

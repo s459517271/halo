@@ -1,9 +1,4 @@
 <script lang="ts" setup>
-import EntityFieldItems from "@/components/entity-fields/EntityFieldItems.vue";
-import StatusDotField from "@/components/entity-fields/StatusDotField.vue";
-import EntityDropdownItems from "@/components/entity/EntityDropdownItems.vue";
-import { postLabels } from "@/constants/labels";
-import { usePermission } from "@/utils/permission";
 import { useEntityFieldItemExtensionPoint } from "@console/composables/use-entity-extension-points";
 import { useOperationItemExtensionPoint } from "@console/composables/use-operation-extension-points";
 import type { ListedPost, Post } from "@halo-dev/api-client";
@@ -15,12 +10,20 @@ import {
   VDropdownItem,
   VEntity,
 } from "@halo-dev/components";
-import type { EntityFieldItem, OperationItem } from "@halo-dev/console-shared";
+import {
+  utils,
+  type EntityFieldItem,
+  type OperationItem,
+} from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
 import type { Ref } from "vue";
 import { computed, inject, markRaw, ref, toRefs } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
+import EntityFieldItems from "@/components/entity-fields/EntityFieldItems.vue";
+import StatusDotField from "@/components/entity-fields/StatusDotField.vue";
+import EntityDropdownItems from "@/components/entity/EntityDropdownItems.vue";
+import { postLabels } from "@/constants/labels";
 import ContributorsField from "./entity-fields/ContributorsField.vue";
 import CoverField from "./entity-fields/CoverField.vue";
 import PublishStatusField from "./entity-fields/PublishStatusField.vue";
@@ -28,7 +31,6 @@ import PublishTimeField from "./entity-fields/PublishTimeField.vue";
 import TitleField from "./entity-fields/TitleField.vue";
 import VisibleField from "./entity-fields/VisibleField.vue";
 
-const { currentUserHasPermission } = usePermission();
 const { t } = useI18n();
 const queryClient = useQueryClient();
 const router = useRouter();
@@ -56,8 +58,6 @@ const handleDelete = async () => {
     title: t("core.post.operations.delete.title"),
     description: t("core.post.operations.delete.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       await consoleApiClient.content.post.recyclePost({
         name: props.post.post.metadata.name,
@@ -69,7 +69,7 @@ const handleDelete = async () => {
   });
 };
 
-const { operationItems } = useOperationItemExtensionPoint<ListedPost>(
+const { data: operationItems } = useOperationItemExtensionPoint<ListedPost>(
   "post:list-item:operation:create",
   post,
   computed((): OperationItem<ListedPost>[] => [
@@ -154,7 +154,7 @@ const { operationItems } = useOperationItemExtensionPoint<ListedPost>(
   ])
 );
 
-const { startFields, endFields } = useEntityFieldItemExtensionPoint<ListedPost>(
+const { data: fields } = useEntityFieldItemExtensionPoint<ListedPost>(
   "post:list-item:field:create",
   post,
   computed((): EntityFieldItem[] => [
@@ -205,8 +205,8 @@ const { startFields, endFields } = useEntityFieldItemExtensionPoint<ListedPost>(
       position: "end",
       component: markRaw(StatusDotField),
       props: {
-        tooltip: t("core.common.status.deleting"),
-        state: "warning",
+        label: t("core.common.status.deleting"),
+        color: "warning",
         animate: true,
       },
       hidden: !props.post.post.spec.deleted,
@@ -226,10 +226,7 @@ const { startFields, endFields } = useEntityFieldItemExtensionPoint<ListedPost>(
 
 <template>
   <VEntity :is-selected="isSelected">
-    <template
-      v-if="currentUserHasPermission(['system:posts:manage'])"
-      #checkbox
-    >
+    <template v-if="utils.permission.has(['system:posts:manage'])" #checkbox>
       <input
         v-model="selectedPostNames"
         :value="post.post.metadata.name"
@@ -238,16 +235,19 @@ const { startFields, endFields } = useEntityFieldItemExtensionPoint<ListedPost>(
       />
     </template>
     <template #start>
-      <EntityFieldItems :fields="startFields" />
+      <EntityFieldItems :fields="fields?.start || []" />
     </template>
     <template #end>
-      <EntityFieldItems :fields="endFields" />
+      <EntityFieldItems :fields="fields?.end || []" />
     </template>
     <template
-      v-if="currentUserHasPermission(['system:posts:manage'])"
+      v-if="utils.permission.has(['system:posts:manage'])"
       #dropdownItems
     >
-      <EntityDropdownItems :dropdown-items="operationItems" :item="post" />
+      <EntityDropdownItems
+        :dropdown-items="operationItems || []"
+        :item="post"
+      />
     </template>
   </VEntity>
 </template>

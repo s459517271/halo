@@ -1,8 +1,4 @@
 <script setup lang="ts">
-import { rbacAnnotations } from "@/constants/annotations";
-import { useUserStore } from "@/stores/user";
-import { formatDatetime } from "@/utils/date";
-import { usePermission } from "@/utils/permission";
 import { coreApiClient, type ListedUser } from "@halo-dev/api-client";
 import {
   Dialog,
@@ -16,10 +12,12 @@ import {
   VStatusDot,
   VTag,
 } from "@halo-dev/components";
+import { stores, utils } from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
 import { storeToRefs } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { rbacAnnotations } from "@/constants/annotations";
 import { useUserEnableDisable } from "../composables/use-user";
 import GrantPermissionModal from "./GrantPermissionModal.vue";
 import UserEditingModal from "./UserEditingModal.vue";
@@ -34,17 +32,14 @@ const props = withDefaults(
 );
 
 const queryClient = useQueryClient();
-const { currentUserHasPermission } = usePermission();
 const { t } = useI18n();
-const { currentUser } = storeToRefs(useUserStore());
+const { currentUser } = storeToRefs(stores.currentUser());
 
 const handleDelete = async () => {
   Dialog.warning({
     title: t("core.user.operations.delete.title"),
     description: t("core.common.dialog.descriptions.cannot_be_recovered"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       try {
         await coreApiClient.user.deleteUser({
@@ -91,6 +86,14 @@ function onEditingModalClose() {
 }
 
 const { handleEnableOrDisableUser } = useUserEnableDisable();
+
+const isSuperRole = computed(() => utils.permission.has(["*"]));
+
+function handleSwitchUser() {
+  window.location.href = `/login/impersonate?username=${encodeURIComponent(
+    props.user.user.metadata.name
+  )}`;
+}
 </script>
 
 <template>
@@ -157,41 +160,56 @@ const { handleEnableOrDisableUser } = useUserEnableDisable();
       <VEntityField v-if="user.user.metadata.deletionTimestamp">
         <template #description>
           <VStatusDot
-            v-tooltip="$t('core.common.status.deleting')"
-            state="warning"
+            :label="$t('core.common.status.deleting')"
+            color="warning"
             animate
           />
         </template>
       </VEntityField>
       <VEntityField>
         <template #description>
-          <span class="truncate text-xs tabular-nums text-gray-500">
-            {{ formatDatetime(user.user.metadata.creationTimestamp) }}
+          <span class="text-foreground-muted truncate text-xs tabular-nums">
+            {{ utils.date.format(user.user.metadata.creationTimestamp) }}
           </span>
         </template>
       </VEntityField>
     </template>
     <template
-      v-if="currentUserHasPermission(['system:users:manage'])"
+      v-if="utils.permission.has(['system:users:manage'])"
       #dropdownItems
     >
       <VDropdownItem @click="editingModal = true">
         {{ $t("core.user.operations.update_profile.title") }}
       </VDropdownItem>
-      <VDropdownItem @click="passwordChangeModal = true">
+      <VDropdownItem v-permission="['*']" @click="passwordChangeModal = true">
         {{ $t("core.user.operations.change_password.title") }}
       </VDropdownItem>
       <VDropdownItem
-        v-if="currentUser?.metadata.name !== user.user.metadata.name"
+        v-if="
+          currentUser?.user.metadata.name !== user.user.metadata.name &&
+          utils.permission.has(['*'])
+        "
         @click="grantPermissionModal = true"
       >
         {{ $t("core.user.operations.grant_permission.title") }}
       </VDropdownItem>
+      <VDropdownItem
+        v-if="
+          isSuperRole &&
+          currentUser?.user.metadata.name !== user.user.metadata.name
+        "
+        @click="handleSwitchUser"
+      >
+        {{ $t("core.user.operations.switch_user.title") }}
+      </VDropdownItem>
       <VDropdownDivider
-        v-if="currentUser?.metadata.name !== user.user.metadata.name"
+        v-if="currentUser?.user.metadata.name !== user.user.metadata.name"
       />
       <VDropdownItem
-        v-if="currentUser?.metadata.name !== user.user.metadata.name"
+        v-if="
+          currentUser?.user.metadata.name !== user.user.metadata.name &&
+          utils.permission.has(['*'])
+        "
         type="danger"
         @click="
           handleEnableOrDisableUser({
@@ -212,7 +230,10 @@ const { handleEnableOrDisableUser } = useUserEnableDisable();
         }}
       </VDropdownItem>
       <VDropdownItem
-        v-if="currentUser?.metadata.name !== user.user.metadata.name"
+        v-if="
+          currentUser?.user.metadata.name !== user.user.metadata.name &&
+          utils.permission.has(['*'])
+        "
         type="danger"
         @click="handleDelete"
       >

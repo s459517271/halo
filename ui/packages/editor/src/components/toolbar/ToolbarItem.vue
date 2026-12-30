@@ -1,43 +1,48 @@
 <script lang="ts" setup>
-import type { ToolbarItemType } from "@/types";
-import { vTooltip } from "floating-vue";
-import type { Component } from "vue";
-import MdiMenuDown from "~icons/mdi/menu-down";
+import MingcuteDownSmallFill from "~icons/mingcute/down-small-fill";
+import { useHaloKeyboardShortcuts } from "@/composables/use-halo-keyboard-shortcut";
+import type { ToolbarItemComponentProps } from "@/types";
+import KeyboardShortcutTooltip from "../keyboard-shortcuts/KeyboardShortcutTooltip.vue";
 
-withDefaults(
-  defineProps<{
-    isActive?: boolean;
-    disabled?: boolean;
-    title?: string;
-    action?: () => void;
-    icon?: Component;
-    children?: ToolbarItemType[];
-  }>(),
-  {
-    isActive: false,
-    disabled: false,
-    title: undefined,
-    action: undefined,
-    icon: undefined,
-    children: undefined,
+defineOptions({ inheritAttrs: false });
+
+const props = defineProps<ToolbarItemComponentProps>();
+
+const shortcuts = useHaloKeyboardShortcuts(props.editor, () => {
+  if (props.shortcutIds?.length) {
+    return props.shortcutIds;
   }
-);
+  return props.shortcutId ? [props.shortcutId] : [];
+});
 </script>
 
 <template>
-  <button
-    v-tooltip="title"
-    :class="[
-      { 'bg-gray-200/70': isActive },
-      { 'cursor-not-allowed opacity-70': disabled },
-      { 'hover:bg-gray-100': !disabled },
-    ]"
-    class="inline-flex items-center space-x-1 rounded-md p-1.5 active:bg-gray-200"
-    :disabled="disabled"
-    tabindex="-1"
-    @click="action"
+  <KeyboardShortcutTooltip
+    v-slot="tooltipProps"
+    :title="title"
+    :shortcuts="shortcuts.map((shortcut) => shortcut.keys[0]).filter(Boolean)"
   >
-    <component :is="icon" />
-    <MdiMenuDown v-if="children?.length" />
-  </button>
+    <button
+      v-bind="$attrs"
+      type="button"
+      :class="[
+        { 'bg-surface-selected': isActive || shown },
+        { 'cursor-not-allowed opacity-70': disabled },
+        { 'hover:bg-surface-hover': !disabled && !isActive && !shown },
+        { 'h-control-md w-auto px-1.5': !!children?.length },
+        { 'size-control-md': !children?.length },
+      ]"
+      class="active:!bg-surface-pressed inline-flex items-center justify-center rounded-md p-1 transition-colors"
+      :disabled="disabled"
+      tabindex="-1"
+      data-editor-toolbar-control
+      :aria-label="tooltipProps.ariaLabel"
+      :aria-pressed="isActive ? 'true' : undefined"
+      :data-state="isActive ? 'on' : 'off'"
+      @click="action"
+    >
+      <component :is="icon" />
+      <MingcuteDownSmallFill v-if="children?.length" />
+    </button>
+  </KeyboardShortcutTooltip>
 </template>

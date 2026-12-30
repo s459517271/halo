@@ -6,14 +6,15 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import org.springframework.lang.NonNull;
 import org.springframework.util.CollectionUtils;
 import org.thymeleaf.context.ITemplateContext;
+import org.thymeleaf.context.IWebContext;
 import org.thymeleaf.engine.AbstractTemplateHandler;
 import org.thymeleaf.model.IOpenElementTag;
 import org.thymeleaf.model.IProcessableElementTag;
 import org.thymeleaf.model.IStandaloneElementTag;
 import reactor.core.publisher.Mono;
+import run.halo.app.localization.LocalizationContext;
 import run.halo.app.plugin.extensionpoint.ExtensionGetter;
 
 /**
@@ -30,9 +31,10 @@ public class HaloPostTemplateHandler extends AbstractTemplateHandler {
     public void setContext(ITemplateContext context) {
         super.setContext(context);
         this.postProcessors = Optional.ofNullable(getApplicationContext(context))
-            .map(appContext -> appContext.getBeanProvider(ExtensionGetter.class).getIfUnique())
-            .map(extensionGetter -> extensionGetter.getExtensionList(ElementTagPostProcessor.class))
-            .orElseGet(List::of);
+                .map(appContext ->
+                        appContext.getBeanProvider(ExtensionGetter.class).getIfUnique())
+                .map(extensionGetter -> extensionGetter.getExtensionList(ElementTagPostProcessor.class))
+                .orElseGet(List::of);
     }
 
     @Override
@@ -47,24 +49,28 @@ public class HaloPostTemplateHandler extends AbstractTemplateHandler {
         super.handleOpenElement((IOpenElementTag) processedTag);
     }
 
-    @NonNull
-    private IProcessableElementTag handleElementTag(
-        @NonNull IProcessableElementTag processableElementTag
-    ) {
+    private IProcessableElementTag handleElementTag(IProcessableElementTag processableElementTag) {
         IProcessableElementTag processedTag = processableElementTag;
         if (!CollectionUtils.isEmpty(postProcessors)) {
             var tagProcessorChain = Mono.just(processableElementTag);
             var context = getContext();
             for (ElementTagPostProcessor elementTagPostProcessor : postProcessors) {
-                tagProcessorChain = tagProcessorChain.flatMap(
-                    tag -> elementTagPostProcessor.process(
-                            SecureTemplateContextWrapper.wrap(context), tag)
-                        .defaultIfEmpty(tag)
-                );
+                tagProcessorChain = tagProcessorChain.flatMap(tag -> elementTagPostProcessor
+                        .process(SecureTemplateContextWrapper.wrap(context), tag)
+                        .defaultIfEmpty(tag));
             }
-            processedTag =
-                Objects.requireNonNull(tagProcessorChain.defaultIfEmpty(processableElementTag)
-                    .block(Duration.ofMinutes(1)));
+            if (context instanceof IWebContext web) {
+                var exchange = web.getExchange();
+                if (exchange != null) {
+                    var locale = exchange.getAttributeValue(LocalizationContext.EXCHANGE_ATTRIBUTE);
+                    if (locale instanceof LocalizationContext localization) {
+                        tagProcessorChain = tagProcessorChain.contextWrite(
+                                current -> current.put(LocalizationContext.class, localization));
+                    }
+                }
+            }
+            processedTag = Objects.requireNonNull(
+                    tagProcessorChain.defaultIfEmpty(processableElementTag).block(Duration.ofMinutes(1)));
         }
         return processedTag;
     }

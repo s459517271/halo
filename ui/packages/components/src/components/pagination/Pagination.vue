@@ -1,6 +1,7 @@
 <script lang="ts" setup>
-import { computed } from "vue";
+import { computed, onMounted, watch } from "vue";
 import { IconArrowLeft, IconArrowRight } from "../../icons/icons";
+import { useComponentsI18n } from "../../locales";
 
 const props = withDefaults(
   defineProps<{
@@ -12,6 +13,8 @@ const props = withDefaults(
     pageLabel?: string;
     sizeLabel?: string;
     totalLabel?: string;
+    prevLabel?: string;
+    nextLabel?: string;
   }>(),
   {
     page: 1,
@@ -19,11 +22,15 @@ const props = withDefaults(
     total: 0,
     sizeOptions: () => [10],
     showTotal: true,
-    pageLabel: "页",
-    sizeLabel: "条 / 页",
+    pageLabel: undefined,
+    sizeLabel: undefined,
     totalLabel: undefined,
+    prevLabel: undefined,
+    nextLabel: undefined,
   }
 );
+
+const { t } = useComponentsI18n();
 
 const emit = defineEmits<{
   (event: "update:page", page: number): void;
@@ -31,29 +38,106 @@ const emit = defineEmits<{
   (event: "change", value: { page: number; size: number }): void;
 }>();
 
-const totalPages = computed(() => Math.ceil(props.total / props.size));
+const DEFAULT_SIZE = 10;
 
-const hasNext = computed(() => props.page < totalPages.value);
-
-const hasPrevious = computed(() => props.page > 1);
-
-const totalLabelText = computed(() => {
-  if (props.totalLabel) {
-    return props.totalLabel;
+const normalizeSize = (size: number) => {
+  if (!Number.isFinite(size) || size <= 0) {
+    return undefined;
   }
-  return `共 ${props.total} 项数据`;
+
+  const normalized = Math.floor(size);
+  return normalized > 0 ? normalized : undefined;
+};
+
+const safeTotal = computed(() =>
+  Number.isFinite(props.total) && props.total > 0 ? Math.floor(props.total) : 0
+);
+
+const fallbackSize = computed(() => {
+  for (const option of props.sizeOptions) {
+    const size = normalizeSize(option);
+    if (size !== undefined) {
+      return size;
+    }
+  }
+
+  return DEFAULT_SIZE;
 });
+
+const currentSize = computed(
+  () => normalizeSize(props.size) ?? fallbackSize.value
+);
+
+const totalPages = computed(() =>
+  safeTotal.value === 0 ? 0 : Math.ceil(safeTotal.value / currentSize.value)
+);
+
+const currentPage = computed(() => {
+  if (totalPages.value === 0) {
+    return 1;
+  }
+
+  const page = Number.isFinite(props.page) ? Math.floor(props.page) : 1;
+  return Math.min(Math.max(1, page), totalPages.value);
+});
+
+const hasNext = computed(() => currentPage.value < totalPages.value);
+
+const hasPrevious = computed(() => currentPage.value > 1);
+
+const sizeOptionsValue = computed(() => {
+  const options: number[] = [];
+
+  for (const option of [...props.sizeOptions, currentSize.value]) {
+    const size = normalizeSize(option);
+    if (size !== undefined && !options.includes(size)) {
+      options.push(size);
+    }
+  }
+
+  return options;
+});
+
+const pageLabelText = computed(() => props.pageLabel ?? t("pagination.page"));
+
+const sizeLabelText = computed(() => props.sizeLabel ?? t("pagination.size"));
+
+const prevLabelText = computed(() => props.prevLabel ?? t("common.previous"));
+
+const nextLabelText = computed(() => props.nextLabel ?? t("common.next"));
+
+const totalLabelText = computed(
+  () => props.totalLabel ?? t("pagination.total", { total: safeTotal.value })
+);
+
+const goToPage = (page: number) => {
+  if (totalPages.value === 0 || !Number.isFinite(page)) {
+    return;
+  }
+
+  const target = Math.min(Math.max(1, Math.floor(page)), totalPages.value);
+
+  if (target === currentPage.value) {
+    return;
+  }
+
+  emit("update:page", target);
+  emit("change", { page: target, size: currentSize.value });
+};
 
 const onPageChange = (event: Event) => {
   const target = event.target as HTMLSelectElement;
-  const page = Number(target.value);
-  emit("update:page", page);
-  emit("change", { page, size: props.size });
+  goToPage(Number(target.value));
 };
 
 const onSizeChange = (event: Event) => {
   const target = event.target as HTMLSelectElement;
-  const size = Number(target.value);
+  const size = normalizeSize(Number(target.value));
+
+  if (size === undefined || size === currentSize.value) {
+    return;
+  }
+
   emit("update:size", size);
 
   // reset page to 1
@@ -63,19 +147,39 @@ const onSizeChange = (event: Event) => {
 
 const previous = () => {
   if (hasPrevious.value) {
-    const page = props.page - 1;
-    emit("update:page", page);
-    emit("change", { page: page, size: props.size });
+    goToPage(currentPage.value - 1);
   }
 };
 
 const next = () => {
   if (hasNext.value) {
-    const page = props.page + 1;
-    emit("update:page", page);
-    emit("change", { page: page, size: props.size });
+    goToPage(currentPage.value + 1);
   }
 };
+
+const clampPage = () => {
+  if (totalPages.value === 0) {
+    return;
+  }
+
+  if (props.page !== currentPage.value) {
+    emit("update:page", currentPage.value);
+  }
+};
+
+const clampSize = () => {
+  if (props.size !== currentSize.value) {
+    emit("update:size", currentSize.value);
+  }
+};
+
+onMounted(() => {
+  clampSize();
+  clampPage();
+});
+
+watch(currentSize, clampSize);
+watch([() => props.page, totalPages], clampPage);
 </script>
 <template>
   <div class="pagination">
@@ -83,94 +187,116 @@ const next = () => {
       {{ totalLabelText }}
     </div>
     <div class="pagination__controller">
-      <nav aria-label="Pagination" class="pagination__nav">
+      <nav :aria-label="t('pagination.navigation')" class="pagination__nav">
         <button
-          class="pagination__btn pagination__btn--prev"
+          :aria-label="prevLabelText"
           :disabled="!hasPrevious"
+          class="pagination__btn pagination__btn--prev"
+          type="button"
           @click="previous"
         >
-          <IconArrowLeft />
+          <IconArrowLeft aria-hidden="true" />
         </button>
         <button
-          class="pagination__btn pagination__btn--next"
+          :aria-label="nextLabelText"
           :disabled="!hasNext"
+          class="pagination__btn pagination__btn--next"
+          type="button"
           @click="next"
         >
-          <IconArrowRight />
+          <IconArrowRight aria-hidden="true" />
         </button>
       </nav>
       <div class="pagination__select-wrap">
         <select
-          :value="page"
+          :aria-label="pageLabelText"
+          :value="currentPage"
           :disabled="totalPages === 0"
           class="pagination__select"
           @change="onPageChange"
         >
           <option v-if="totalPages === 0" :value="1">0 / 0</option>
-          <option v-for="i in totalPages || 1" :key="i" :value="i">
+          <option v-for="i in totalPages" :key="i" :value="i">
             {{ i }} / {{ totalPages }}
           </option>
         </select>
         <span class="pagination__select-label">
-          {{ pageLabel }}
+          {{ pageLabelText }}
         </span>
       </div>
       <div class="pagination__select-wrap">
-        <select :value="size" class="pagination__select" @change="onSizeChange">
+        <select
+          :aria-label="sizeLabelText"
+          :value="currentSize"
+          class="pagination__select"
+          @change="onSizeChange"
+        >
           <option
-            v-for="(sizeOption, index) in sizeOptions"
-            :key="index"
+            v-for="sizeOption in sizeOptionsValue"
+            :key="sizeOption"
             :value="sizeOption"
           >
             {{ sizeOption }}
           </option>
         </select>
         <span class="pagination__select-label">
-          {{ sizeLabel }}
+          {{ sizeLabelText }}
         </span>
       </div>
     </div>
   </div>
 </template>
 
-<style lang="scss">
-.pagination {
-  @apply flex flex-1 items-center gap-2 bg-white;
+<style>
+@reference "../../styles/tailwind.css";
 
-  &__total {
-    @apply hidden text-sm text-gray-500 sm:block;
+.pagination {
+  @apply flex flex-1 items-center gap-2;
+
+  .pagination__total {
+    @apply text-foreground-muted hidden text-sm sm:block!;
   }
 
-  &__controller {
+  .pagination__controller {
     @apply flex flex-1 items-center justify-end gap-2;
   }
 
-  &__nav {
-    @apply relative z-0 inline-flex -space-x-px rounded-base shadow-sm;
+  .pagination__nav {
+    @apply rounded-base relative z-0 inline-flex -space-x-px shadow-xs;
   }
 
-  &__btn {
-    @apply relative inline-flex h-8 cursor-pointer items-center rounded-base border border-gray-300 bg-white px-2 py-1.5 text-sm font-medium text-gray-500 outline-none hover:bg-gray-50 disabled:cursor-not-allowed;
+  .pagination__btn {
+    @apply rounded-base focus-visible:border-ring focus-visible:ring-ring/30 border-input bg-surface text-foreground-muted hover:enabled:bg-surface-hover disabled:bg-surface-subtle disabled:text-foreground-subtle disabled:opacity-disabled relative inline-flex cursor-pointer items-center border py-0 font-medium outline-hidden focus-visible:z-10 focus-visible:ring-2 disabled:cursor-not-allowed;
 
-    &--prev {
+    height: var(--ui-control-height-md);
+    padding-inline: var(--ui-control-padding-x-md);
+    font-size: var(--ui-control-font-size-md);
+    line-height: var(--ui-control-line-height-md);
+
+    &.pagination__btn--prev {
       @apply rounded-r-none;
     }
 
-    &--next {
+    &.pagination__btn--next {
       @apply rounded-l-none;
     }
   }
 
-  &__select-wrap {
+  .pagination__select-wrap {
     @apply inline-flex items-center gap-2;
   }
 
-  &__select {
-    @apply h-8 rounded-base border border-solid border-gray-300 px-2 pr-10 text-sm text-gray-800 outline-none focus:border-primary;
+  .pagination__select {
+    @apply rounded-base focus:border-ring focus:ring-ring/30 border-input bg-surface text-foreground disabled:bg-surface-subtle disabled:text-foreground-subtle disabled:opacity-disabled cursor-pointer border border-solid py-0 pr-10 outline-hidden focus:ring-2 disabled:cursor-not-allowed;
+
+    height: var(--ui-control-height-md);
+    padding-inline-start: var(--ui-control-padding-x-md);
+    font-size: var(--ui-control-font-size-md);
+    line-height: var(--ui-control-line-height-md);
   }
 
-  &__select-label {
-    @apply text-sm text-gray-500;
+  .pagination__select-label {
+    @apply text-foreground-muted text-sm;
   }
 }
 </style>

@@ -7,13 +7,41 @@ data:
     {
       "allowRegistration": false,
       "mustVerifyEmailOnRegistration": false,
-      "defaultRole": "guest",
-      "avatarPolicy": "default-policy",
-      "ucAttachmentPolicy": "default-policy"
+      "incompleteUserPolicy": "off",
+      "defaultRole": "guest"
+    }
+  attachment: |
+    {
+      "console": {
+        "policyName": "default-policy"
+      },
+      "uc": {
+        "policyName": "default-policy"
+      },
+      "avatar": {
+        "policyName": "default-policy"
+      }
     }
   theme: |
     {
       "active": "theme-earth"
+    }
+  uiTheme: |
+    {
+      "console": {
+        "appearance": "light",
+        "lightTheme": "default",
+        "darkTheme": "default",
+        "allowUserAppearance": true,
+        "allowUserTheme": true
+      },
+      "uc": {
+        "appearance": "light",
+        "lightTheme": "default",
+        "darkTheme": "default",
+        "allowUserAppearance": true,
+        "allowUserTheme": true
+      }
     }
   routeRules: |
     {
@@ -34,8 +62,8 @@ data:
       "archivePageSize": 10,
       "categoryPageSize": 10,
       "tagPageSize": 10,
-      "slugGenerationStrategy": "generateByTitle",
-      "attachmentPolicyName": "default-policy"
+      "authorPageSize": 10,
+      "slugGenerationStrategy": "generateByTitle"
     }
   comment: |
     {

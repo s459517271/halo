@@ -1,10 +1,20 @@
 <script lang="ts" setup>
-import { computed } from "vue";
+import { ref } from "vue";
 import { IconMore } from "../../icons/icons";
+import { useComponentsI18n } from "../../locales";
+import { VButton } from "../button";
 import { VDropdown } from "../dropdown";
 
-const props = withDefaults(
+// The component can render a second row for the footer slot, so fallthrough
+// attributes are forwarded to the main row explicitly.
+defineOptions({ inheritAttrs: false });
+
+withDefaults(
   defineProps<{
+    /**
+     * Whether the row is selected. Shows the selected background and the
+     * leading accent bar.
+     */
     isSelected?: boolean;
   }>(),
   {
@@ -12,20 +22,24 @@ const props = withDefaults(
   }
 );
 
-const classes = computed(() => {
-  const result = [];
-  if (props.isSelected) {
-    result.push("entity-selected");
-  }
-  return result;
-});
+const { t } = useComponentsI18n();
+
+const dropdownOpen = ref(false);
 </script>
 
 <template>
-  <tr :class="classes" v-bind="$attrs" class="entity-wrapper group">
+  <tr
+    :class="{ 'entity-selected': isSelected }"
+    v-bind="$attrs"
+    class="entity-wrapper group"
+  >
     <td class="entity-start-wrapper">
       <slot name="prepend" />
-      <div v-show="isSelected" class="entity-selected-indicator"></div>
+      <div
+        v-if="isSelected"
+        aria-hidden="true"
+        class="entity-selected-indicator"
+      ></div>
       <div class="entity-start">
         <div v-if="$slots.checkbox" class="entity-checkbox">
           <slot name="checkbox" />
@@ -36,15 +50,20 @@ const classes = computed(() => {
     <td class="entity-end-wrapper">
       <div class="entity-end">
         <slot name="end" />
-        <div v-if="$slots.dropdownItems" class="entity-dropdown">
-          <VDropdown>
-            <div
-              class="entity-dropdown-trigger group-hover:bg-gray-200/60"
-              :class="{ '!bg-gray-300/60': isSelected }"
-              @click.stop
+        <div v-if="$slots.dropdownItems" class="entity-dropdown" @click.stop>
+          <!-- @vue-ignore -->
+          <VDropdown v-model:shown="dropdownOpen" :unmount-on-hide="false">
+            <VButton
+              :label="t('entity.more_actions')"
+              size="sm"
+              variant="ghost"
+              aria-haspopup="menu"
+              :aria-expanded="dropdownOpen"
             >
-              <IconMore />
-            </div>
+              <template #icon>
+                <IconMore />
+              </template>
+            </VButton>
             <template #popper>
               <slot name="dropdownItems"></slot>
             </template>
@@ -59,24 +78,22 @@ const classes = computed(() => {
     </td>
   </tr>
 </template>
-<style lang="scss">
+<style>
+@reference "../../styles/tailwind.css";
+
 .entity-wrapper {
-  @apply relative w-full transition-all hover:bg-gray-50;
+  @apply focus-within:bg-surface-subtle hover:bg-surface-hover relative w-full transition-colors;
 
   &.entity-selected {
-    @apply bg-gray-100;
+    @apply bg-surface-selected;
   }
 
   .entity-selected-indicator {
-    @apply absolute inset-y-0 left-0 w-0.5 bg-primary;
-  }
-
-  .entity-body {
-    @apply relative flex w-full flex-row items-center;
+    @apply bg-primary absolute inset-y-0 left-0 w-0.5;
   }
 
   .entity-checkbox {
-    @apply hidden sm:inline-flex;
+    @apply inline-flex;
   }
 
   .entity-start-wrapper,
@@ -94,10 +111,6 @@ const classes = computed(() => {
 
   .entity-dropdown {
     @apply inline-flex items-center;
-  }
-
-  .entity-dropdown-trigger {
-    @apply cursor-pointer rounded p-1 transition-all hover:text-blue-600;
   }
 }
 </style>

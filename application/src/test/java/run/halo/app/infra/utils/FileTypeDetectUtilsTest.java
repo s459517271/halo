@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import org.apache.tika.mime.MimeTypeException;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.util.ResourceUtils;
 
 /**
@@ -39,8 +40,7 @@ class FileTypeDetectUtilsTest {
         assertThat(mimeType).isEqualTo("text/javascript");
 
         stream = getFileInputStream("classpath:file-type-detect/index.html");
-        mimeType =
-            FileTypeDetectUtils.detectMimeType(stream, "index.html");
+        mimeType = FileTypeDetectUtils.detectMimeType(stream, "index.html");
         assertThat(mimeType).isEqualTo("text/html");
 
         stream = getFileInputStream("classpath:file-type-detect/test.json");
@@ -49,8 +49,7 @@ class FileTypeDetectUtilsTest {
 
         stream = getFileInputStream("classpath:file-type-detect/other.xlsx");
         mimeType = FileTypeDetectUtils.detectMimeType(stream, "other.xlsx");
-        assertThat(mimeType).isEqualTo(
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        assertThat(mimeType).isEqualTo("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
         // other.xlsx detect without name
         stream = getFileInputStream("classpath:file-type-detect/other.xlsx");
@@ -64,8 +63,7 @@ class FileTypeDetectUtilsTest {
 
         stream = getFileInputStream("classpath:file-type-detect/test.docx");
         mimeType = FileTypeDetectUtils.detectMimeType(stream, "test.docx");
-        assertThat(mimeType).isEqualTo(
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        assertThat(mimeType).isEqualTo("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 
         // docx detect without file name
         stream = getFileInputStream("classpath:file-type-detect/test.docx");
@@ -79,6 +77,18 @@ class FileTypeDetectUtilsTest {
         stream = getFileInputStream("classpath:file-type-detect/test.png");
         mimeType = FileTypeDetectUtils.detectMimeType(stream, "test.png");
         assertThat(mimeType).isEqualTo("image/png");
+    }
+
+    @Test
+    void shouldKeepDataBufferReadPositionWhenDetectMimeType() throws IOException {
+        var file = ResourceUtils.getFile("classpath:file-type-detect/test.png");
+        var dataBuffer = new DefaultDataBufferFactory().wrap(Files.readAllBytes(file.toPath()));
+
+        var mimeType = FileTypeDetectUtils.detectMimeType(dataBuffer.asInputStream(), "test.png");
+
+        assertThat(mimeType).isEqualTo("image/png");
+        assertThat(dataBuffer.readPosition()).isZero();
+        assertThat(dataBuffer.readableByteCount()).isEqualTo((int) file.length());
     }
 
     private static InputStream getFileInputStream(String location) throws IOException {
@@ -102,6 +112,24 @@ class FileTypeDetectUtilsTest {
     }
 
     @Test
+    void detectFileExtensionsTest() throws MimeTypeException {
+        var extensions = FileTypeDetectUtils.detectFileExtensions("application/x-x509-key; format=pem");
+        assertThat(extensions).isEmpty();
+
+        extensions = FileTypeDetectUtils.detectFileExtensions("text/plain");
+        assertThat(extensions).contains(".text");
+
+        extensions = FileTypeDetectUtils.detectFileExtensions("application/zip");
+        assertThat(extensions).contains(".zipx");
+
+        extensions = FileTypeDetectUtils.detectFileExtensions("image/bmp");
+        assertThat(extensions).contains(".dib");
+
+        extensions = FileTypeDetectUtils.detectFileExtensions("image/jpeg");
+        assertThat(extensions).contains(".jpeg");
+    }
+
+    @Test
     void getFileExtensionTest() {
         var ext = FileTypeDetectUtils.getFileExtension("BMP+HTML+JAR.html");
         assertThat(ext).isEqualTo(".html");
@@ -116,9 +144,36 @@ class FileTypeDetectUtilsTest {
     @Test
     void isValidExtensionForMimeTest() {
         assertThat(FileTypeDetectUtils.isValidExtensionForMime("image/bmp", "hello.html"))
-            .isFalse();
+                .isFalse();
 
         assertThat(FileTypeDetectUtils.isValidExtensionForMime("image/bmp", "hello.bmp"))
-            .isTrue();
+                .isTrue();
+
+        assertThat(FileTypeDetectUtils.isValidExtensionForMime("image/jpeg", "hello.html"))
+                .isFalse();
+
+        assertThat(FileTypeDetectUtils.isValidExtensionForMime("image/jpeg", "hello.jpeg"))
+                .isTrue();
+
+        assertThat(FileTypeDetectUtils.isValidExtensionForMime("image/jpeg", "hello.JPEG"))
+                .isTrue();
+
+        assertThat(FileTypeDetectUtils.isValidExtensionForMime("image/jpeg", "hello.jpg"))
+                .isTrue();
+
+        assertThat(FileTypeDetectUtils.isValidExtensionForMime("image/jpeg", "hello.jpe"))
+                .isTrue();
+
+        assertThat(FileTypeDetectUtils.isValidExtensionForMime("audio/mpeg", "hello.html"))
+                .isFalse();
+
+        assertThat(FileTypeDetectUtils.isValidExtensionForMime("audio/mpeg", "hello.mp3"))
+                .isTrue();
+
+        assertThat(FileTypeDetectUtils.isValidExtensionForMime("audio/mpeg", "hello.MPGA"))
+                .isTrue();
+
+        assertThat(FileTypeDetectUtils.isValidExtensionForMime("audio/mpeg", "hello.m3a"))
+                .isTrue();
     }
 }

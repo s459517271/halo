@@ -1,6 +1,4 @@
 <script lang="ts" setup>
-import { formatDatetime } from "@/utils/date";
-import { usePermission } from "@/utils/permission";
 import type { Attachment } from "@halo-dev/api-client";
 import {
   VEntity,
@@ -8,11 +6,10 @@ import {
   VSpace,
   VStatusDot,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import prettyBytes from "pretty-bytes";
 import { computed, toRefs } from "vue";
 import { useFetchAttachmentPolicy } from "../../../composables/use-attachment-policy";
-
-const { currentUserHasPermission } = usePermission();
 
 const props = withDefaults(
   defineProps<{
@@ -24,7 +21,7 @@ const props = withDefaults(
 
 const { attachment } = toRefs(props);
 
-const { policies } = useFetchAttachmentPolicy();
+const { data: policies } = useFetchAttachmentPolicy();
 
 const emit = defineEmits<{
   (event: "select", attachment?: Attachment): void;
@@ -42,7 +39,7 @@ const policyDisplayName = computed(() => {
 <template>
   <VEntity :is-selected="isSelected">
     <template
-      v-if="currentUserHasPermission(['system:attachments:manage'])"
+      v-if="utils.permission.has(['system:attachments:manage'])"
       #checkbox
     >
       <slot name="checkbox" />
@@ -50,7 +47,9 @@ const policyDisplayName = computed(() => {
     <template #start>
       <VEntityField>
         <template #description>
-          <div class="h-10 w-10 rounded border bg-white p-1 hover:shadow-sm">
+          <div
+            class="bg-surface rounded-base h-10 w-10 border p-1 hover:shadow-xs"
+          >
             <AttachmentFileTypeIcon
               :display-ext="false"
               :file-name="attachment.spec.displayName"
@@ -66,10 +65,10 @@ const policyDisplayName = computed(() => {
       >
         <template #description>
           <VSpace>
-            <span class="text-xs text-gray-500">
+            <span class="text-foreground-muted text-xs">
               {{ attachment.spec.mediaType }}
             </span>
-            <span class="text-xs text-gray-500">
+            <span class="text-foreground-muted text-xs">
               {{ prettyBytes(attachment.spec.size || 0) }}
             </span>
           </VSpace>
@@ -82,16 +81,16 @@ const policyDisplayName = computed(() => {
       <VEntityField v-if="attachment.metadata.deletionTimestamp">
         <template #description>
           <VStatusDot
-            v-tooltip="$t('core.common.status.deleting')"
-            state="warning"
+            :label="$t('core.common.status.deleting')"
+            color="warning"
             animate
           />
         </template>
       </VEntityField>
       <VEntityField>
         <template #description>
-          <span class="truncate text-xs tabular-nums text-gray-500">
-            {{ formatDatetime(attachment.metadata.creationTimestamp) }}
+          <span class="text-foreground-muted truncate text-xs tabular-nums">
+            {{ utils.date.format(attachment.metadata.creationTimestamp) }}
           </span>
         </template>
       </VEntityField>

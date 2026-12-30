@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import HasPermission from "@/components/permission/HasPermission.vue";
 import type { Group } from "@halo-dev/api-client";
 import { IconAddCircle } from "@halo-dev/components";
 import { useQueryClient } from "@tanstack/vue-query";
@@ -74,7 +73,7 @@ const onCreationModalClose = () => {
     @close="onCreationModalClose"
   />
   <div
-    class="mb-5 grid grid-cols-2 gap-x-2 gap-y-3 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6"
+    class="mb-5 grid grid-cols-2 gap-x-2 gap-y-3 md:grid-cols-3! lg:grid-cols-4! 2xl:grid-cols-6!"
   >
     <AttachmentGroupBadge
       v-for="defaultGroup in defaultGroups"

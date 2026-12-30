@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { setFocus } from "@/formkit/utils/focus";
-import { useGlobalInfoFetch } from "@console/composables/use-global-info";
 import { consoleApiClient } from "@halo-dev/api-client";
 import { Dialog, Toast, VButton, VLoading, VSpace } from "@halo-dev/components";
+import { stores } from "@halo-dev/ui-shared";
 import { useQuery } from "@tanstack/vue-query";
 import axios from "axios";
+import { storeToRefs } from "pinia";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { setFocus } from "@/formkit/utils/focus";
 
 const BASIC_GROUP = "basic";
 
 const { t } = useI18n();
-const { globalInfo } = useGlobalInfoFetch();
+const { globalInfo } = storeToRefs(stores.globalInfo());
 
 const emit = defineEmits<{
   (event: "close"): void;
@@ -26,8 +27,6 @@ function onSubmit({ externalUrl }: { externalUrl: string }) {
       "core.overview.external_url_form.operations.save.description"
     ),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       const { data: basicConfig } =
         await consoleApiClient.configMap.system.getSystemConfigByGroup({
@@ -87,11 +86,10 @@ useQuery({
         name="externalUrl"
         validation="url|required"
         :validation-label="$t('core.overview.fields.external_url')"
-        :classes="{ outer: '!pb-0' }"
       ></FormKit>
     </FormKit>
     <VSpace class="mt-4">
-      <VButton type="secondary" @click="$formkit.submit('external-url-form')">
+      <VButton color="primary" @click="$formkit.submit('external-url-form')">
         {{ $t("core.common.buttons.save") }}
       </VButton>
       <VButton @click="emit('close')">
@@ -102,7 +100,7 @@ useQuery({
   <template v-else>
     <div class="flex items-center gap-2">
       <VLoading class="!inline-flex !py-0" />
-      <div class="text-xs text-gray-600">
+      <div class="text-foreground-secondary text-xs">
         {{ $t("core.overview.external_url_form.tips.restarting") }}
       </div>
     </div>

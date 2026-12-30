@@ -7,7 +7,6 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.ObservationReactiveAuthenticationManager;
 import org.springframework.security.authentication.ReactiveAuthenticationManager;
-import org.springframework.security.authentication.UserDetailsRepositoryReactiveAuthenticationManager;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.Authentication;
@@ -21,10 +20,15 @@ import org.springframework.security.web.server.util.matcher.ServerWebExchangeMat
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
+import run.halo.app.core.user.service.UserService;
 import run.halo.app.plugin.extensionpoint.ExtensionGetter;
 import run.halo.app.security.HaloUserDetails;
 import run.halo.app.security.LoginHandlerEnhancer;
+import run.halo.app.security.LoginParameterRequestCache;
+import run.halo.app.security.SecurityConstant;
 import run.halo.app.security.authentication.CryptoService;
+import run.halo.app.security.authentication.LoginFailureHandler;
+import run.halo.app.security.authentication.LoginSuccessHandler;
 import run.halo.app.security.authentication.SecurityConfigurer;
 import run.halo.app.security.authentication.twofactor.TwoFactorAuthentication;
 
@@ -38,6 +42,8 @@ public class LoginSecurityConfigurer implements SecurityConfigurer {
 
     private final ReactiveUserDetailsPasswordService passwordService;
 
+    private final UserService userService;
+
     private final PasswordEncoder passwordEncoder;
 
     private final ServerSecurityContextRepository securityContextRepository;
@@ -45,22 +51,35 @@ public class LoginSecurityConfigurer implements SecurityConfigurer {
     private final CryptoService cryptoService;
 
     private final ExtensionGetter extensionGetter;
+
     private final ServerResponse.Context context;
+
     private final MessageSource messageSource;
+
     private final RateLimiterRegistry rateLimiterRegistry;
 
     private final LoginHandlerEnhancer loginHandlerEnhancer;
 
-    public LoginSecurityConfigurer(ObservationRegistry observationRegistry,
-        ReactiveUserDetailsService userDetailsService,
-        ReactiveUserDetailsPasswordService passwordService, PasswordEncoder passwordEncoder,
-        ServerSecurityContextRepository securityContextRepository, CryptoService cryptoService,
-        ExtensionGetter extensionGetter, ServerResponse.Context context,
-        MessageSource messageSource, RateLimiterRegistry rateLimiterRegistry,
-        LoginHandlerEnhancer loginHandlerEnhancer) {
+    private final LoginParameterRequestCache parameterRequestCache;
+
+    public LoginSecurityConfigurer(
+            ObservationRegistry observationRegistry,
+            ReactiveUserDetailsService userDetailsService,
+            ReactiveUserDetailsPasswordService passwordService,
+            UserService userService,
+            PasswordEncoder passwordEncoder,
+            ServerSecurityContextRepository securityContextRepository,
+            CryptoService cryptoService,
+            ExtensionGetter extensionGetter,
+            ServerResponse.Context context,
+            MessageSource messageSource,
+            RateLimiterRegistry rateLimiterRegistry,
+            LoginHandlerEnhancer loginHandlerEnhancer,
+            LoginParameterRequestCache parameterRequestCache) {
         this.observationRegistry = observationRegistry;
         this.userDetailsService = userDetailsService;
         this.passwordService = passwordService;
+        this.userService = userService;
         this.passwordEncoder = passwordEncoder;
         this.securityContextRepository = securityContextRepository;
         this.cryptoService = cryptoService;
@@ -69,28 +88,31 @@ public class LoginSecurityConfigurer implements SecurityConfigurer {
         this.messageSource = messageSource;
         this.rateLimiterRegistry = rateLimiterRegistry;
         this.loginHandlerEnhancer = loginHandlerEnhancer;
+        this.parameterRequestCache = parameterRequestCache;
     }
 
     @Override
     public void configure(ServerHttpSecurity http) {
         var filter = new AuthenticationWebFilter(authenticationManager()) {
             @Override
-            protected Mono<Void> onAuthenticationSuccess(Authentication authentication,
-                WebFilterExchange webFilterExchange) {
-                // check if 2FA is enabled after authenticating successfully.
+            protected Mono<Void> onAuthenticationSuccess(
+                    Authentication authentication, WebFilterExchange webFilterExchange) {
                 if (authentication.getPrincipal() instanceof HaloUserDetails userDetails
-                    && userDetails.isTwoFactorAuthEnabled()) {
+                        && userDetails.isTwoFactorAuthEnabled()) {
                     authentication = new TwoFactorAuthentication(authentication);
                 }
                 return super.onAuthenticationSuccess(authentication, webFilterExchange);
             }
         };
         var requiresMatcher = ServerWebExchangeMatchers.pathMatchers(HttpMethod.POST, "/login");
-        var handler = new UsernamePasswordHandler(context, messageSource, loginHandlerEnhancer);
         var authConverter = new LoginAuthenticationConverter(cryptoService, rateLimiterRegistry);
+        authConverter.setUsernameParameter(SecurityConstant.USERNAME_PARAMETER_NAME);
+        authConverter.setPasswordParameter(SecurityConstant.PASSWORD_PARAMETER_NAME);
         filter.setRequiresAuthenticationMatcher(requiresMatcher);
-        filter.setAuthenticationFailureHandler(handler);
-        filter.setAuthenticationSuccessHandler(handler);
+        filter.setAuthenticationSuccessHandler(
+                new LoginSuccessHandler(context, loginHandlerEnhancer, parameterRequestCache));
+        filter.setAuthenticationFailureHandler(
+                new LoginFailureHandler("local", context, messageSource, loginHandlerEnhancer));
         filter.setServerAuthenticationConverter(authConverter);
         filter.setSecurityContextRepository(securityContextRepository);
 
@@ -98,15 +120,13 @@ public class LoginSecurityConfigurer implements SecurityConfigurer {
     }
 
     ReactiveAuthenticationManager authenticationManager() {
-        var manager = new UsernamePasswordDelegatingAuthenticationManager(extensionGetter,
-            defaultAuthenticationManager());
+        var manager =
+                new UsernamePasswordDelegatingAuthenticationManager(extensionGetter, defaultAuthenticationManager());
         return new ObservationReactiveAuthenticationManager(observationRegistry, manager);
     }
 
     ReactiveAuthenticationManager defaultAuthenticationManager() {
-        var manager = new UserDetailsRepositoryReactiveAuthenticationManager(userDetailsService);
-        manager.setPasswordEncoder(passwordEncoder);
-        manager.setUserDetailsPasswordService(passwordService);
-        return manager;
+        return new LoginReactiveAuthenticationManager(
+                userDetailsService, userService, passwordEncoder, passwordService);
     }
 }

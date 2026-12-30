@@ -1,8 +1,15 @@
-import type { Tag } from "@halo-dev/api-client";
-import { consoleApiClient, coreApiClient } from "@halo-dev/api-client";
+import type {
+  Tag,
+  TagV1alpha1ConsoleApiListPostTagsRequest,
+} from "@halo-dev/api-client";
+import {
+  consoleApiClient,
+  coreApiClient,
+  paginate,
+} from "@halo-dev/api-client";
 import { Dialog, Toast } from "@halo-dev/components";
 import { useQuery, type QueryObserverResult } from "@tanstack/vue-query";
-import { ref, watch, type Ref } from "vue";
+import { ref, watch, type MaybeRefOrGetter, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 interface usePostTagReturn {
@@ -55,10 +62,10 @@ export function usePostTag(filterOptions?: {
       return data.items;
     },
     refetchInterval(data) {
-      const abnormalTags = data?.filter(
+      const hasAbnormalTag = data?.some(
         (tag) => !!tag.metadata.deletionTimestamp || !tag.status?.permalink
       );
-      return abnormalTags?.length ? 1000 : false;
+      return hasAbnormalTag ? 1000 : false;
     },
   });
 
@@ -67,8 +74,6 @@ export function usePostTag(filterOptions?: {
       title: t("core.post_tag.operations.delete.title"),
       description: t("core.post_tag.operations.delete.description"),
       confirmType: "danger",
-      confirmText: t("core.common.buttons.confirm"),
-      cancelText: t("core.common.buttons.cancel"),
       onConfirm: async () => {
         try {
           await coreApiClient.content.tag.deleteTag({
@@ -91,8 +96,6 @@ export function usePostTag(filterOptions?: {
         title: t("core.post_tag.operations.delete_in_batch.title"),
         description: t("core.common.dialog.descriptions.cannot_be_recovered"),
         confirmType: "danger",
-        confirmText: t("core.common.buttons.confirm"),
-        cancelText: t("core.common.buttons.cancel"),
         onConfirm: async () => {
           try {
             await Promise.all(
@@ -135,4 +138,28 @@ export function usePostTag(filterOptions?: {
     handleDelete,
     handleDeleteInBatch,
   };
+}
+
+export function useAllPostTagsQuery(options?: {
+  enabled?: MaybeRefOrGetter<boolean>;
+}) {
+  return useQuery({
+    queryKey: ["core:post-tags:all"],
+    enabled: options?.enabled,
+    queryFn: async () => {
+      return await paginate<TagV1alpha1ConsoleApiListPostTagsRequest, Tag>(
+        (params) => consoleApiClient.content.tag.listPostTags(params),
+        {
+          sort: ["metadata.creationTimestamp,desc"],
+          size: 1000,
+        }
+      );
+    },
+    refetchInterval(data) {
+      const hasAbnormalTag = data?.some(
+        (tag) => !!tag.metadata.deletionTimestamp || !tag.status?.permalink
+      );
+      return hasAbnormalTag ? 1000 : false;
+    },
+  });
 }

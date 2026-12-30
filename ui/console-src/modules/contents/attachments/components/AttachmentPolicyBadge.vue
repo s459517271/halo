@@ -21,7 +21,7 @@ const props = withDefaults(
   }
 );
 
-const { policyTemplates } = useFetchAttachmentPolicyTemplate();
+const { data: policyTemplates } = useFetchAttachmentPolicyTemplate();
 
 const policyTemplate = computed(() => {
   return policyTemplates.value?.find(
@@ -33,15 +33,15 @@ const policyTemplate = computed(() => {
 <template>
   <button
     type="button"
-    class="inline-flex h-full w-full items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2.5 text-sm font-medium text-gray-800 hover:bg-gray-50 hover:shadow-sm"
-    :class="{ '!bg-gray-100 shadow-sm': isSelected }"
+    class="border-border bg-surface text-foreground hover:bg-surface-hover inline-flex h-full w-full items-center gap-2 rounded-md border px-3 py-2.5 text-sm font-medium hover:shadow-xs"
+    :class="{ '!bg-surface-selected shadow-xs': isSelected }"
   >
     <div class="inline-flex w-full flex-1 flex-col space-y-0.5 text-left">
       <slot name="text">
         <div>
           {{ policy?.spec.displayName }}
         </div>
-        <div class="text-xs font-normal text-gray-600">
+        <div class="text-foreground-muted text-xs font-normal">
           {{ policyTemplate?.spec?.displayName || "--" }}
         </div>
       </slot>
@@ -50,7 +50,7 @@ const policyTemplate = computed(() => {
     <div class="flex-none">
       <IconCheckboxCircle
         v-if="isSelected && features.checkIcon"
-        class="text-primary"
+        class="text-primary-strong"
       />
       <slot name="actions" />
     </div>

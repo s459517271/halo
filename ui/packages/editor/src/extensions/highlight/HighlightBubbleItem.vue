@@ -1,25 +1,25 @@
 <script lang="ts" setup>
-import { BubbleItem } from "@/components";
+import MingcuteCloseLine from "~icons/mingcute/close-line";
+import { BubbleButton } from "@/components";
 import ColorPickerDropdown from "@/components/common/ColorPickerDropdown.vue";
 import { i18n } from "@/locales";
-import type { Editor } from "@/tiptap/vue-3";
-import type { Component } from "vue";
-import MdiFormatColorMarkerCancel from "~icons/mdi/format-color-marker-cancel";
+import type { BubbleItemComponentProps } from "@/types";
+import { ExtensionHighlight } from ".";
 
-const props = defineProps<{
-  editor: Editor;
-  isActive: ({ editor }: { editor: Editor }) => boolean;
-  visible?: ({ editor }: { editor: Editor }) => boolean;
-  icon?: Component;
-  title?: string;
-  action?: ({ editor }: { editor: Editor }) => void;
-}>();
+const props = defineProps<BubbleItemComponentProps>();
 
 function handleSetColor(color?: string) {
-  if (!color) {
-    return;
+  // Applying a highlight must not refocus the editor: the picker stays open
+  // while the user drags, and stealing focus moves the caret and the floating
+  // panels.
+  if (props.editor.isActive(ExtensionHighlight.name)) {
+    props.editor.chain().unsetHighlight().run();
   }
-  props.editor?.chain().focus().toggleHighlight({ color }).run();
+
+  props.editor
+    ?.chain()
+    .setHighlight(color ? { color } : undefined)
+    .run();
 }
 
 function handleUnsetColor() {
@@ -29,34 +29,44 @@ function handleUnsetColor() {
 
 <template>
   <ColorPickerDropdown @update:model-value="handleSetColor">
-    <BubbleItem v-bind="props" @click="handleSetColor()" />
+    <BubbleButton
+      v-if="!visible || visible({ editor })"
+      :title="i18n.global.t('editor.common.highlight')"
+      :is-active="isActive?.({ editor })"
+    >
+      <template #icon>
+        <component :is="icon" :style="iconStyle" />
+      </template>
+    </BubbleButton>
     <template #prefix>
       <div class="p-1">
-        <div
-          class="flex cursor-pointer items-center gap-2 rounded p-1 hover:bg-gray-100"
+        <button
+          class="text-foreground-secondary hover:bg-surface-hover hover:text-foreground focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+          type="button"
           @click="handleUnsetColor"
         >
           <div class="inline-flex items-center gap-2">
-            <MdiFormatColorMarkerCancel />
-            <span class="text-xs text-gray-600">
+            <MingcuteCloseLine />
+            <span>
               {{ i18n.global.t("editor.extensions.highlight.unset") }}
             </span>
           </div>
-        </div>
+        </button>
       </div>
       <div class="p-1">
-        <div
-          class="flex cursor-pointer items-center gap-2 rounded p-1 hover:bg-gray-100"
+        <button
+          class="hover:bg-surface-hover focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 focus-visible:ring-2 focus-visible:outline-hidden"
+          type="button"
           @click="handleSetColor()"
         >
           <div
-            class="h-5 w-5 cursor-pointer rounded-sm ring-gray-300 ring-offset-1 hover:ring-1"
+            class="ring-offset-surface ring-border size-5 cursor-pointer rounded-xs ring-offset-1 hover:ring-1"
             :style="{ 'background-color': '#fff8c5' }"
           ></div>
-          <span class="text-xs text-gray-600">
+          <span class="text-foreground-secondary text-xs">
             {{ i18n.global.t("editor.common.button.restore_default") }}
           </span>
-        </div>
+        </button>
       </div>
     </template>
   </ColorPickerDropdown>

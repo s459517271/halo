@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { formatDatetime, relativeTimeTo } from "@/utils/date";
 import {
   consoleApiClient,
   coreApiClient,
@@ -17,6 +16,7 @@ import {
   VSpace,
   VTag,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
 import { useUserAgent } from "@uc/modules/profile/tabs/composables/use-user-agent";
 import sanitizeHtml from "sanitize-html";
@@ -24,6 +24,7 @@ import { computed, ref, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { useContentProviderExtensionPoint } from "../composables/use-content-provider-extension-point";
 import { useSubjectRef } from "../composables/use-subject-ref";
+import CommentEditingModal from "./CommentEditingModal.vue";
 import CommentEditor from "./CommentEditor.vue";
 import OwnerButton from "./OwnerButton.vue";
 
@@ -58,6 +59,7 @@ const creationTime = computed(() => {
 
 const editorContent = ref("");
 const editorCharacterCount = ref(0);
+const hidden = ref(false);
 
 function onCommentEditorUpdate(value: {
   content: string;
@@ -91,6 +93,7 @@ async function handleApprove() {
         raw: editorContent.value,
         content: editorContent.value,
         allowNotification: true,
+        hidden: hidden.value,
         quoteReply: props.reply.reply.metadata.name,
       },
     });
@@ -109,6 +112,9 @@ const websiteOfAnonymous = computed(() => {
 });
 
 const { data: contentProvider } = useContentProviderExtensionPoint();
+
+const commentEditingModalVisible = ref(false);
+const replyEditingModalVisible = ref(false);
 </script>
 <template>
   <VModal
@@ -138,9 +144,12 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
               <li>{{ reply.owner.displayName }}</li>
               <li>{{ reply.owner.name }}</li>
               <li v-if="websiteOfAnonymous">
-                <a :href="websiteOfAnonymous" target="_blank">{{
-                  websiteOfAnonymous
-                }}</a>
+                <a
+                  :href="websiteOfAnonymous"
+                  target="_blank"
+                  class="rounded-xs"
+                  >{{ websiteOfAnonymous }}</a
+                >
               </li>
             </ul>
           </div>
@@ -158,8 +167,8 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
         <VDescriptionItem
           :label="$t('core.comment.detail_modal.fields.creation_time')"
         >
-          <span v-tooltip="formatDatetime(creationTime)">
-            {{ relativeTimeTo(creationTime) }}
+          <span v-tooltip="utils.date.format(creationTime)">
+            {{ utils.date.timeAgo(creationTime) }}
           </span>
         </VDescriptionItem>
         <VDescriptionItem
@@ -169,17 +178,18 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
             <RouterLink
               v-tooltip="`${subjectRefResult.label}`"
               :to="subjectRefResult.route || $route"
-              class="inline-block text-sm hover:text-gray-600"
+              class="hover:text-foreground-secondary inline-block rounded-xs text-sm"
             >
               {{ subjectRefResult.title }}
             </RouterLink>
             <a
-              v-if="subjectRefResult.externalUrl"
-              :href="subjectRefResult.externalUrl"
+              v-if="reply.permalink || subjectRefResult.externalUrl"
+              :href="reply.permalink || subjectRefResult.externalUrl"
               target="_blank"
-              class="text-gray-600 hover:text-gray-900"
+              :aria-label="$t('core.common.buttons.open_in_new_window')"
+              class="text-foreground-secondary hover:text-foreground rounded-sm"
             >
-              <IconExternalLinkLine class="h-3.5 w-3.5" />
+              <IconExternalLinkLine aria-hidden="true" class="h-3.5 w-3.5" />
             </a>
           </div>
         </VDescriptionItem>
@@ -196,11 +206,24 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
             :is="contentProvider?.component"
             :content="comment.comment.spec.content"
           />
+          <HasPermission :permissions="['system:comments:manage']">
+            <div
+              v-if="!comment.comment.metadata.deletionTimestamp"
+              class="mt-2"
+            >
+              <VButton size="sm" @click="commentEditingModalVisible = true">
+                {{ $t("core.common.buttons.edit") }}
+              </VButton>
+            </div>
+          </HasPermission>
         </VDescriptionItem>
         <VDescriptionItem
           :label="$t('core.comment.reply_detail_modal.fields.content')"
         >
-          <div v-if="reply.reply.spec.hidden" class="mb-2">
+          <div
+            v-if="reply.reply.spec.hidden || comment.comment.spec.hidden"
+            class="mb-2"
+          >
             <VTag>
               {{ $t("core.comment.list.fields.private") }}
             </VTag>
@@ -214,7 +237,7 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
                 ),
                 html: true,
               }"
-              class="mr-1 inline-flex cursor-pointer flex-row items-center gap-1 rounded bg-slate-100 px-1 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-200 hover:text-slate-800 hover:underline"
+              class="bg-surface-muted text-foreground-secondary hover:text-foreground mr-1 inline-flex cursor-pointer flex-row items-center gap-1 rounded-sm px-1 py-0.5 text-xs font-medium hover:underline"
             >
               <IconReplyLine />
               <span>{{ quoteReply.owner.displayName }}</span> </span
@@ -223,12 +246,26 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
               :content="reply?.reply.spec.content"
             />
           </div>
+          <HasPermission :permissions="['system:comments:manage']">
+            <div v-if="!reply.reply.metadata.deletionTimestamp" class="mt-2">
+              <VButton size="sm" @click="replyEditingModalVisible = true">
+                {{ $t("core.common.buttons.edit") }}
+              </VButton>
+            </div>
+          </HasPermission>
         </VDescriptionItem>
         <VDescriptionItem
           v-if="!reply.reply.spec.approved"
           :label="$t('core.comment.detail_modal.fields.new_reply')"
         >
           <CommentEditor @update="onCommentEditorUpdate" />
+          <FormKit
+            v-model="hidden"
+            type="checkbox"
+            :label="$t('core.comment.reply_modal.fields.private.label')"
+            :help="$t('core.comment.reply_modal.fields.private.help')"
+            outer-class="mt-3"
+          />
         </VDescriptionItem>
       </VDescription>
     </div>
@@ -236,7 +273,7 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
       <VSpace>
         <VButton
           v-if="!reply.reply.spec.approved"
-          type="secondary"
+          color="primary"
           @click="handleApprove"
         >
           {{
@@ -251,9 +288,23 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
       </VSpace>
     </template>
   </VModal>
+
+  <CommentEditingModal
+    v-if="commentEditingModalVisible"
+    :target="comment.comment"
+    @close="commentEditingModalVisible = false"
+  />
+
+  <CommentEditingModal
+    v-if="replyEditingModalVisible"
+    :target="reply.reply"
+    @close="replyEditingModalVisible = false"
+  />
 </template>
 
 <style scoped>
+@reference "../../../../../src/styles/tailwind.css";
+
 :deep(.description-item__content) {
   @apply lg:col-span-5;
 }

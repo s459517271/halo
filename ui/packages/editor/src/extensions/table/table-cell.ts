@@ -1,195 +1,91 @@
-import { i18n } from "@/locales";
+import type { Attribute } from "@tiptap/core";
 import {
-  addRowAfter,
-  Decoration,
-  DecorationSet,
-  Plugin,
-  PluginKey,
-} from "@/tiptap/pm";
-import { mergeAttributes, Node } from "@/tiptap/vue-3";
-import { Tooltip } from "floating-vue";
-import { h, render } from "vue";
-import MdiPlus from "~icons/mdi/plus";
+  TableCell as TiptapTableCell,
+  type TableCellOptions,
+} from "@tiptap/extension-table";
 import {
-  getCellsInColumn,
-  isRowSelected,
-  isTableSelected,
-  selectRow,
-  selectTable,
-} from "./util";
+  createTableCellAttributes,
+  renderTableCellAttributes,
+} from "./table-cell-attributes";
 
-export interface TableCellOptions {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  HTMLAttributes: Record<string, any>;
-}
-
-const TableCell = Node.create<TableCellOptions>({
-  name: "tableCell",
-  content: "block+",
-  tableRole: "cell",
-  isolating: true,
+export const TableCell = TiptapTableCell.extend<TableCellOptions>({
   fakeSelection: true,
 
-  addOptions() {
+  addHaloEditorMetadata() {
     return {
-      HTMLAttributes: {},
+      ai: {
+        description:
+          "A data cell inside a table row. It is not a top-level content block.",
+        aliases: ["td"],
+        exposure: "recommended",
+        useWhen: ["Adding an ordinary value to a table row."],
+        avoidWhen: [
+          "The cell labels a row or column and should be a header cell.",
+        ],
+        attributeGuidance: {
+          colspan: {
+            description: "Number of columns spanned by this cell.",
+            examples: [1, 2, 3],
+          },
+          rowspan: {
+            description: "Number of rows spanned by this cell.",
+            examples: [1, 2, 3],
+          },
+          colwidth: {
+            description: "Column widths associated with the cell.",
+            format: "array of pixel widths",
+            examples: [null],
+            omitWhen: ["Automatic table sizing is appropriate."],
+          },
+          align: {
+            description: "Horizontal alignment of the cell content.",
+            examples: ["left", "center", "right"],
+            omitWhen: ["Left alignment is appropriate."],
+          },
+          verticalAlign: {
+            description: "Vertical alignment of the cell content.",
+            examples: ["top", "middle", "bottom"],
+            omitWhen: ["Top alignment is appropriate."],
+          },
+          backgroundColor: {
+            description: "Background color of the cell.",
+            format: "CSS color",
+            examples: ["#fee2e2"],
+            omitWhen: ["The default cell background is appropriate."],
+          },
+        },
+        generation: {
+          mode: "direct-html",
+        },
+        examples: [
+          "<table><tbody><tr><td><p>Value</p></td></tr></tbody></table>",
+          '<table><tbody><tr><td colspan="2"><p>Value across two columns</p></td></tr></tbody></table>',
+        ],
+      },
+      structure: {
+        allowedParents: ["tableRow"],
+        description: "tableCell may appear only inside tableRow.",
+      },
     };
   },
 
   addAttributes() {
-    return {
-      ...this.parent?.(),
-      colspan: {
-        default: 1,
-        parseHTML: (element) => {
-          const colspan = element.getAttribute("colspan");
-          const value = colspan ? parseInt(colspan, 10) : 1;
-          return value;
-        },
-      },
-      rowspan: {
-        default: 1,
-        parseHTML: (element) => {
-          const rowspan = element.getAttribute("rowspan");
-          const value = rowspan ? parseInt(rowspan, 10) : 1;
-          return value;
-        },
-      },
-      colwidth: {
-        default: [100],
-        parseHTML: (element) => {
-          const colwidth = element.getAttribute("colwidth");
-          const value = colwidth
-            ? colwidth.split(",").map((width) => parseInt(width, 10))
-            : null;
-          return value;
-        },
-      },
-      style: {
-        default: null,
-      },
-    };
+    const parentAttributes = (this.parent?.() ?? {}) as Record<
+      string,
+      Attribute
+    >;
+    return createTableCellAttributes(parentAttributes);
   },
 
-  parseHTML() {
-    return [{ tag: "td" }];
-  },
-
-  renderHTML({ HTMLAttributes }) {
+  renderHTML({ node, HTMLAttributes }) {
     return [
       "td",
-      mergeAttributes(this.options.HTMLAttributes, HTMLAttributes),
+      renderTableCellAttributes(
+        this.options.HTMLAttributes,
+        HTMLAttributes,
+        node.attrs
+      ),
       0,
-    ];
-  },
-
-  addStorage() {
-    const gripMap = new Map<string, HTMLElement>();
-    return {
-      gripMap,
-    };
-  },
-
-  onDestroy() {
-    this.storage.gripMap.clear();
-  },
-
-  addProseMirrorPlugins() {
-    const editor = this.editor;
-    const storage = this.storage;
-    return [
-      new Plugin({
-        key: new PluginKey("table-cell-control"),
-        props: {
-          decorations(state) {
-            const { doc, selection } = state;
-            const decorations: Decoration[] = [];
-            const cells = getCellsInColumn(0)(selection);
-            if (cells) {
-              cells.forEach(({ pos }, index) => {
-                if (index === 0) {
-                  decorations.push(
-                    Decoration.widget(pos + 1, () => {
-                      const key = "table" + index;
-                      let className = "grip-table";
-                      const selected = isTableSelected(selection);
-                      if (selected) {
-                        className += " selected";
-                      }
-                      let grip = storage.gripMap.get(key);
-                      if (!grip) {
-                        grip = document.createElement("a") as HTMLElement;
-                        grip.addEventListener("mousedown", (event: Event) => {
-                          event.preventDefault();
-                          event.stopImmediatePropagation();
-                          editor.view.dispatch(selectTable(editor.state.tr));
-                        });
-                      }
-                      grip.className = className;
-                      storage.gripMap.set(key, grip);
-                      return grip;
-                    })
-                  );
-                }
-
-                decorations.push(
-                  Decoration.widget(pos + 1, () => {
-                    const key = "row" + index;
-                    const rowSelected = isRowSelected(index)(selection);
-                    let className = "grip-row";
-                    if (rowSelected) {
-                      className += " selected";
-                    }
-                    if (index === 0) {
-                      className += " first";
-                    }
-                    if (index === cells.length - 1) {
-                      className += " last";
-                    }
-
-                    let grip = storage.gripMap.get(key);
-                    if (!grip) {
-                      grip = document.createElement("a");
-                      const instance = h(
-                        Tooltip,
-                        {
-                          triggers: ["hover"],
-                        },
-                        {
-                          default: () => h(MdiPlus, { class: "plus-icon" }),
-                          popper: () =>
-                            i18n.global.t("editor.menus.table.add_row_after"),
-                        }
-                      );
-                      render(instance, grip);
-                      grip.addEventListener(
-                        "mousedown",
-                        (event: Event) => {
-                          event.preventDefault();
-                          event.stopImmediatePropagation();
-
-                          editor.view.dispatch(
-                            selectRow(index)(editor.state.tr)
-                          );
-
-                          if (event.target !== grip) {
-                            addRowAfter(editor.state, editor.view.dispatch);
-                          }
-                        },
-                        true
-                      );
-                    }
-                    grip.className = className;
-                    storage.gripMap.set(key, grip);
-                    return grip;
-                  })
-                );
-              });
-            }
-            return DecorationSet.create(doc, decorations);
-          },
-        },
-      }),
     ];
   },
 });

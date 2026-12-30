@@ -1,7 +1,4 @@
 <script lang="ts" setup>
-import EntityDropdownItems from "@/components/entity/EntityDropdownItems.vue";
-import { formatDatetime } from "@/utils/date";
-import { usePermission } from "@/utils/permission";
 import { useOperationItemExtensionPoint } from "@console/composables/use-operation-extension-points";
 import type { Attachment } from "@halo-dev/api-client";
 import { coreApiClient } from "@halo-dev/api-client";
@@ -15,15 +12,15 @@ import {
   VSpace,
   VStatusDot,
 } from "@halo-dev/components";
-import type { OperationItem } from "@halo-dev/console-shared";
+import { utils, type OperationItem } from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
 import prettyBytes from "pretty-bytes";
 import type { Ref } from "vue";
 import { computed, inject, markRaw, ref, toRefs } from "vue";
 import { useI18n } from "vue-i18n";
+import EntityDropdownItems from "@/components/entity/EntityDropdownItems.vue";
 import { useFetchAttachmentPolicy } from "../composables/use-attachment-policy";
 
-const { currentUserHasPermission } = usePermission();
 const { t } = useI18n();
 const queryClient = useQueryClient();
 
@@ -37,7 +34,7 @@ const props = withDefaults(
 
 const { attachment } = toRefs(props);
 
-const { policies } = useFetchAttachmentPolicy();
+const { data: policies } = useFetchAttachmentPolicy();
 
 const emit = defineEmits<{
   (event: "select", attachment?: Attachment): void;
@@ -61,8 +58,6 @@ const handleDelete = () => {
     title: t("core.attachment.operations.delete.title"),
     description: t("core.common.dialog.descriptions.cannot_be_recovered"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       try {
         await coreApiClient.storage.attachment.deleteAttachment({
@@ -81,7 +76,7 @@ const handleDelete = () => {
   });
 };
 
-const { operationItems } = useOperationItemExtensionPoint<Attachment>(
+const { data: operationItems } = useOperationItemExtensionPoint<Attachment>(
   "attachment:list-item:operation:create",
   attachment,
   computed((): OperationItem<Attachment>[] => [
@@ -136,11 +131,12 @@ const { operationItems } = useOperationItemExtensionPoint<Attachment>(
 <template>
   <VEntity :is-selected="isSelected">
     <template
-      v-if="currentUserHasPermission(['system:attachments:manage'])"
+      v-if="utils.permission.has(['system:attachments:manage'])"
       #checkbox
     >
       <input
         :checked="selectedAttachmentNames.has(attachment.metadata.name)"
+        :aria-label="attachment.spec.displayName"
         type="checkbox"
         @click="emit('select', attachment)"
       />
@@ -148,7 +144,9 @@ const { operationItems } = useOperationItemExtensionPoint<Attachment>(
     <template #start>
       <VEntityField>
         <template #description>
-          <div class="h-10 w-10 rounded border bg-white p-1 hover:shadow-sm">
+          <div
+            class="bg-surface rounded-base h-10 w-10 border p-1 hover:shadow-xs"
+          >
             <AttachmentFileTypeIcon
               :display-ext="false"
               :file-name="attachment.spec.displayName"
@@ -164,10 +162,10 @@ const { operationItems } = useOperationItemExtensionPoint<Attachment>(
       >
         <template #description>
           <VSpace>
-            <span class="text-xs text-gray-500">
+            <span class="text-foreground-muted text-xs">
               {{ attachment.spec.mediaType }}
             </span>
-            <span class="text-xs text-gray-500">
+            <span class="text-foreground-muted text-xs">
               {{ prettyBytes(attachment.spec.size || 0) }}
             </span>
           </VSpace>
@@ -179,43 +177,42 @@ const { operationItems } = useOperationItemExtensionPoint<Attachment>(
       <VEntityField>
         <template #description>
           <RouterLink
+            v-if="utils.permission.has(['system:users:view'])"
             :to="{
               name: 'UserDetail',
               params: {
                 name: attachment.spec.ownerName,
               },
             }"
-            class="text-xs text-gray-500"
-            :class="{
-              'pointer-events-none': !currentUserHasPermission([
-                'system:users:view',
-              ]),
-            }"
+            class="text-foreground-muted rounded-xs text-xs"
           >
             {{ attachment.spec.ownerName }}
           </RouterLink>
+          <span v-else class="text-foreground-muted text-xs">
+            {{ attachment.spec.ownerName }}
+          </span>
         </template>
       </VEntityField>
       <VEntityField v-if="attachment.metadata.deletionTimestamp">
         <template #description>
           <VStatusDot
-            v-tooltip="$t('core.common.status.deleting')"
-            state="warning"
+            :label="$t('core.common.status.deleting')"
+            color="warning"
             animate
           />
         </template>
       </VEntityField>
       <VEntityField>
         <template #description>
-          <span class="truncate text-xs tabular-nums text-gray-500">
-            {{ formatDatetime(attachment.metadata.creationTimestamp) }}
+          <span class="text-foreground-muted truncate text-xs tabular-nums">
+            {{ utils.date.format(attachment.metadata.creationTimestamp) }}
           </span>
         </template>
       </VEntityField>
     </template>
     <template #dropdownItems>
       <EntityDropdownItems
-        :dropdown-items="operationItems"
+        :dropdown-items="operationItems || []"
         :item="attachment"
       />
     </template>

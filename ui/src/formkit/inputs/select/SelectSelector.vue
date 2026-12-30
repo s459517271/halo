@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import SelectSearchInput from "./SelectSearchInput.vue";
+import type { SelectOption } from "./types";
 
-const props = defineProps<{
-  placeholder?: string;
-  selectedOptions: Array<{
-    label: string;
-    value: string;
-  }>;
-  isDropdownVisible: boolean;
-  searchable: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    placeholder?: string;
+    label?: string;
+    selectedOptions: SelectOption[];
+    isDropdownVisible: boolean;
+    searchable: boolean;
+    keyword?: string;
+  }>(),
+  {
+    placeholder: undefined,
+    label: undefined,
+    keyword: "",
+  }
+);
 
 const emit = defineEmits<{
   (event: "search", value: string, e?: Event): void;
@@ -23,30 +30,33 @@ const selectLabel = computed(() => {
   return undefined;
 });
 
-const inputValue = ref("");
-const isCombinationInput = ref(false);
-const handleSearch = (value: string, event?: Event) => {
-  inputValue.value = value;
-  if (event && event instanceof InputEvent) {
-    isCombinationInput.value = event.isComposing;
-  } else {
-    isCombinationInput.value = false;
-  }
-  emit("search", value, event);
+const isComposing = ref(false);
+
+const handleCompositionEnd = () => {
+  nextTick(() => {
+    isComposing.value = false;
+  });
 };
 
 const showPlaceholder = computed(() => {
-  return !inputValue.value && !isCombinationInput.value;
+  return !props.keyword && !isComposing.value;
 });
 </script>
 
 <template>
-  <SelectSearchInput :searchable="searchable" @search="handleSearch">
+  <SelectSearchInput
+    :searchable="searchable"
+    :aria-label="label"
+    :model-value="keyword"
+    @search="(value, event) => emit('search', value, event)"
+    @compositionstart="isComposing = true"
+    @compositionend="handleCompositionEnd"
+  >
     <template #placeholder>
       <span
         v-if="showPlaceholder"
         :class="{
-          'text-gray-400': isDropdownVisible || !selectLabel,
+          'text-foreground-muted': isDropdownVisible || !selectLabel,
         }"
       >
         {{ selectLabel || placeholder }}

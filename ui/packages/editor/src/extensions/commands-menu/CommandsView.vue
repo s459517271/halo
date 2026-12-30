@@ -1,8 +1,8 @@
 <script lang="ts" setup>
+import scrollIntoView from "scroll-into-view-if-needed";
+import { computed, ref, useId, watch, type PropType } from "vue";
 import { i18n } from "@/locales";
 import type { CommandMenuItemType } from "@/types";
-import scrollIntoView from "scroll-into-view-if-needed";
-import { ref, watch, type PropType } from "vue";
 
 const props = defineProps({
   items: {
@@ -17,6 +17,14 @@ const props = defineProps({
 });
 
 const selectedIndex = ref(0);
+const menuId = useId();
+
+const displayItems = computed(() =>
+  props.items.map((item, index) => ({
+    item,
+    index,
+  }))
+);
 
 watch(
   () => props.items,
@@ -45,11 +53,17 @@ function onKeyDown({ event }: { event: KeyboardEvent }) {
 }
 
 function handleKeyUp() {
+  if (!props.items.length) {
+    return;
+  }
   selectedIndex.value =
     (selectedIndex.value + props.items.length - 1) % props.items.length;
 }
 
 function handleKeyDown() {
+  if (!props.items.length) {
+    return;
+  }
   selectedIndex.value = (selectedIndex.value + 1) % props.items.length;
 }
 
@@ -69,7 +83,7 @@ watch(
   () => selectedIndex.value,
   () => {
     const selected = document.getElementById(
-      `command-item-${selectedIndex.value}`
+      `${menuId}-command-item-${selectedIndex.value}`
     );
 
     if (selected) {
@@ -83,61 +97,44 @@ defineExpose({
 });
 </script>
 <template>
-  <div class="command-items">
-    <template v-if="items.length">
-      <div
-        v-for="(item, index) in items"
-        :id="`command-item-${index}`"
-        :key="index"
-        :class="{ 'is-selected': index === selectedIndex }"
-        class="command-item group hover:bg-gray-100"
+  <div
+    role="listbox"
+    :aria-label="i18n.global.t('editor.extensions.commands_menu.label')"
+    class="bg-surface relative flex max-h-72 w-60 flex-col gap-1 overflow-x-hidden overflow-y-auto rounded-lg border p-1.5 shadow-md"
+  >
+    <template v-if="displayItems.length">
+      <button
+        v-for="{ item, index } in displayItems"
+        :id="`${menuId}-command-item-${index}`"
+        :key="`${item.title}-${index}`"
+        type="button"
+        role="option"
+        :aria-selected="index === selectedIndex"
+        :class="{ 'bg-surface-hover': index === selectedIndex }"
+        class="group hover:bg-surface-hover focus-visible:ring-ring flex w-full items-center gap-3 rounded-sm p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
         @click="handleSelectItem(index)"
       >
-        <component :is="item.icon" class="command-icon group-hover:!bg-white" />
-        <span
-          class="command-title group-hover:font-medium group-hover:text-gray-900"
+        <div
+          class="group-hover:bg-surface bg-surface-muted size-6 flex-none rounded-sm p-1"
+          :class="{ '!bg-surface': index === selectedIndex }"
+        >
+          <component :is="item.icon" class="size-full" />
+        </div>
+        <div
+          class="text-foreground-secondary group-hover:text-foreground min-w-0 flex-1 shrink text-left text-sm group-hover:font-medium"
+          :class="{ 'text-foreground font-medium': index === selectedIndex }"
         >
           {{ i18n.global.t(item.title) }}
-        </span>
-      </div>
+        </div>
+      </button>
     </template>
-    <div v-else class="command-empty">
+    <div
+      v-else
+      class="text-foreground-secondary flex items-center justify-center p-1 text-sm"
+    >
       <span>
         {{ i18n.global.t("editor.extensions.commands_menu.no_results") }}
       </span>
     </div>
   </div>
 </template>
-<style lang="scss">
-.command-items {
-  @apply relative max-h-72 w-52 overflow-hidden overflow-y-auto rounded-md bg-white p-1 shadow;
-
-  .command-item {
-    @apply flex flex-row items-center gap-4 rounded p-1;
-
-    &.is-selected {
-      @apply bg-gray-100;
-
-      .command-icon {
-        @apply bg-white;
-      }
-
-      .command-title {
-        @apply font-medium text-gray-900;
-      }
-    }
-
-    .command-icon {
-      @apply h-6 w-6 rounded bg-gray-100 p-1;
-    }
-
-    .command-title {
-      @apply text-xs text-gray-600;
-    }
-  }
-
-  .command-empty {
-    @apply flex items-center justify-center p-1 text-xs text-gray-600;
-  }
-}
-</style>

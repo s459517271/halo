@@ -1,21 +1,8 @@
 <script lang="ts" setup>
-import EditorProviderSelector from "@/components/dropdown-selector/EditorProviderSelector.vue";
-import UrlPreviewModal from "@/components/preview/UrlPreviewModal.vue";
-import { useAutoSaveContent } from "@/composables/use-auto-save-content";
-import { useContentCache } from "@/composables/use-content-cache";
-import { useEditorExtensionPoints } from "@/composables/use-editor-extension-points";
-import { useSessionKeepAlive } from "@/composables/use-session-keep-alive";
-import { contentAnnotations } from "@/constants/annotations";
-import { randomUUID } from "@/utils/id";
-import { usePermission } from "@/utils/permission";
 import { useContentSnapshot } from "@console/composables/use-content-snapshot";
 import { useSaveKeybinding } from "@console/composables/use-save-keybinding";
 import type { SinglePage, SinglePageRequest } from "@halo-dev/api-client";
-import {
-  consoleApiClient,
-  coreApiClient,
-  ucApiClient,
-} from "@halo-dev/api-client";
+import { consoleApiClient, coreApiClient } from "@halo-dev/api-client";
 import {
   Dialog,
   IconEye,
@@ -26,35 +13,45 @@ import {
   IconSettings,
   Toast,
   VButton,
+  VPageShell,
   VPageHeader,
 } from "@halo-dev/components";
-import type { EditorProvider } from "@halo-dev/console-shared";
-import { useLocalStorage } from "@vueuse/core";
+import { utils, type EditorProvider } from "@halo-dev/ui-shared";
+import { useLocalStorage, useMediaQuery } from "@vueuse/core";
 import { useRouteQuery } from "@vueuse/router";
 import type { AxiosRequestConfig } from "axios";
+import { isEqual } from "es-toolkit";
 import {
   computed,
   nextTick,
   onMounted,
   provide,
   ref,
+  shallowRef,
   toRef,
   watch,
   type ComputedRef,
 } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
+import EditorProviderSelector from "@/components/dropdown-selector/EditorProviderSelector.vue";
+import UrlPreviewModal from "@/components/preview/UrlPreviewModal.vue";
+import { useAutoSaveContent } from "@/composables/use-auto-save-content";
+import { useContentCache } from "@/composables/use-content-cache";
+import { useEditorExtensionPoints } from "@/composables/use-editor-extension-points";
+import { useSessionKeepAlive } from "@/composables/use-session-keep-alive";
+import { contentAnnotations } from "@/constants/annotations";
 import SinglePageSettingModal from "./components/SinglePageSettingModal.vue";
 import { usePageUpdateMutate } from "./composables/use-page-update-mutate";
 
 const router = useRouter();
 const { t } = useI18n();
 const { mutateAsync: singlePageUpdateMutate } = usePageUpdateMutate();
-const { currentUserHasPermission } = usePermission();
+const isMobile = useMediaQuery("(max-width: 639px)");
 
 // Editor providers
 const { editorProviders, fetchEditorProviders } = useEditorExtensionPoints();
-const currentEditorProvider = ref<EditorProvider>();
+const currentEditorProvider = shallowRef<EditorProvider>();
 const storedEditorProviderName = useLocalStorage("editor-provider-name", "");
 
 const handleChangeEditorProvider = async (provider: EditorProvider) => {
@@ -96,7 +93,7 @@ const formState = ref<SinglePageRequest>({
     apiVersion: "content.halo.run/v1alpha1",
     kind: "SinglePage",
     metadata: {
-      name: randomUUID(),
+      name: utils.id.uuid(),
       annotations: {},
     },
   },
@@ -110,11 +107,14 @@ const saving = ref(false);
 const publishing = ref(false);
 const settingModal = ref(false);
 
-const isTitleChanged = ref(false);
+const needsUpdatePage = ref(false);
 watch(
-  () => formState.value.page.spec.title,
-  (newValue, oldValue) => {
-    isTitleChanged.value = newValue !== oldValue;
+  [
+    () => formState.value.page.spec.title,
+    () => formState.value.page.spec.cover,
+  ],
+  (value, oldValue) => {
+    needsUpdatePage.value = !isEqual(value, oldValue);
   }
 );
 
@@ -148,12 +148,13 @@ const handleSave = async (options?: { mute?: boolean }) => {
     if (!formState.value.page.spec.title) {
       formState.value.page.spec.title = t("core.page_editor.untitled");
     }
+
     if (!formState.value.page.spec.slug) {
       formState.value.page.spec.slug = new Date().getTime().toString();
     }
 
     if (isUpdateMode.value) {
-      if (isTitleChanged.value) {
+      if (needsUpdatePage.value) {
         formState.value.page = (
           await singlePageUpdateMutate(formState.value.page)
         ).data;
@@ -166,7 +167,7 @@ const handleSave = async (options?: { mute?: boolean }) => {
         });
 
       formState.value.page = data;
-      isTitleChanged.value = false;
+      needsUpdatePage.value = false;
     } else {
       // Clear new page content cache
       handleClearCache();
@@ -204,7 +205,7 @@ const handlePublish = async () => {
       const { name: singlePageName } = formState.value.page.metadata;
       const { permalink } = formState.value.page.status || {};
 
-      if (isTitleChanged.value) {
+      if (needsUpdatePage.value) {
         formState.value.page = (
           await singlePageUpdateMutate(formState.value.page)
         ).data;
@@ -220,9 +221,15 @@ const handlePublish = async () => {
       });
 
       if (returnToView.value && permalink) {
+        handleClearCache(routeQueryName.value);
         window.location.href = permalink;
-      } else {
+        return;
+      }
+
+      if (router.options.history.state.back === null) {
         router.push({ name: "SinglePages" });
+      } else {
+        router.back();
       }
     } else {
       formState.value.page.spec.publish = true;
@@ -237,7 +244,7 @@ const handlePublish = async () => {
     }
 
     Toast.success(t("core.common.toast.publish_success"));
-    handleClearCache(routeQueryName.value as string);
+    handleClearCache(routeQueryName.value);
   } catch (error) {
     console.error("Failed to publish single page", error);
     Toast.error(t("core.common.toast.publish_failed_and_retry"));
@@ -297,7 +304,6 @@ const handleFetchContent = async () => {
         description: t("core.common.dialog.descriptions.editor_not_found", {
           raw_type: data.rawType,
         }),
-        confirmText: t("core.common.buttons.confirm"),
         showCancel: false,
         onConfirm: () => {
           router.back();
@@ -310,27 +316,7 @@ const handleFetchContent = async () => {
 
 // SinglePage settings
 const handleOpenSettingModal = async () => {
-  if (isTitleChanged.value) {
-    await coreApiClient.content.singlePage.patchSinglePage({
-      name: formState.value.page.metadata.name,
-      jsonPatchInner: [
-        {
-          op: "add",
-          path: "/spec/title",
-          value:
-            formState.value.page.spec.title || t("core.page_editor.untitled"),
-        },
-      ],
-    });
-    isTitleChanged.value = false;
-  }
-
-  const { data: latestSinglePage } =
-    await coreApiClient.content.singlePage.getSinglePage({
-      name: formState.value.page.metadata.name,
-    });
-  formState.value.page = latestSinglePage;
-
+  await handleSave({ mute: true });
   settingModal.value = true;
 };
 
@@ -425,21 +411,49 @@ useSaveKeybinding(handleSave);
 // Keep session alive
 useSessionKeepAlive();
 
-// Upload image
-async function handleUploadImage(file: File, options?: AxiosRequestConfig) {
-  if (!currentUserHasPermission(["uc:attachments:manage"])) {
+const canManageAttachments = computed(() =>
+  utils.permission.has(["system:attachments:manage"])
+);
+
+async function handleUpload(
+  fileOrUrl: File | string,
+  options?: AxiosRequestConfig
+) {
+  if (!canManageAttachments.value) {
     return;
   }
 
-  const { data } = await ucApiClient.storage.attachment.createAttachmentForPost(
-    {
-      file,
-      singlePageName: formState.value.page.metadata.name,
-      waitForPermalink: true,
-    },
-    options
-  );
+  const { data } =
+    await consoleApiClient.storage.attachment.uploadAttachmentForConsole(
+      typeof fileOrUrl === "string" ? { url: fileOrUrl } : { file: fileOrUrl },
+      options
+    );
   return data;
+}
+
+// Kept for third-party editor providers that still consume the legacy prop.
+function handleUploadImage(file: File, options?: AxiosRequestConfig) {
+  return handleUpload(file, options);
+}
+
+async function handleMatchAttachmentPermalinks(urls: string[]) {
+  if (!canManageAttachments.value) {
+    return [];
+  }
+
+  const { data } =
+    await consoleApiClient.storage.attachment.matchAttachmentPermalinksForConsole(
+      {
+        attachmentPermalinkMatchRequest: {
+          urls,
+        },
+      }
+    );
+
+  return (data.items || []).map((item) => ({
+    url: item.url || "",
+    matched: item.matched || false,
+  }));
 }
 </script>
 
@@ -461,83 +475,111 @@ async function handleUploadImage(file: File, options?: AxiosRequestConfig) {
     @close="previewModal = false"
   />
 
-  <VPageHeader :title="$t('core.page.title')">
-    <template #icon>
-      <IconPages />
+  <VPageShell fill bleed>
+    <template #header>
+      <VPageHeader :title="$t('core.page.title')">
+        <template #icon>
+          <IconPages />
+        </template>
+        <template #actions>
+          <EditorProviderSelector
+            v-if="editorProviders.length > 1"
+            :provider="currentEditorProvider"
+            :allow-forced-select="!isUpdateMode"
+            @select="handleChangeEditorProvider"
+          />
+          <VButton
+            v-if="isUpdateMode"
+            color="neutral"
+            :label="
+              isMobile ? $t('core.page_editor.actions.snapshots') : undefined
+            "
+            @click="
+              $router.push({
+                name: 'SinglePageSnapshots',
+                query: { name: routeQueryName },
+              })
+            "
+          >
+            <template #icon>
+              <IconHistoryLine />
+            </template>
+            <template v-if="!isMobile" #default>
+              {{ $t("core.page_editor.actions.snapshots") }}
+            </template>
+          </VButton>
+          <VButton
+            color="neutral"
+            :loading="previewPending"
+            :label="isMobile ? $t('core.common.buttons.preview') : undefined"
+            @click="handlePreview"
+          >
+            <template #icon>
+              <IconEye />
+            </template>
+            <template v-if="!isMobile" #default>
+              {{ $t("core.common.buttons.preview") }}
+            </template>
+          </VButton>
+          <VButton
+            :loading="saving"
+            color="neutral"
+            :label="isMobile ? $t('core.common.buttons.save') : undefined"
+            @click="handleSave()"
+          >
+            <template #icon>
+              <IconSave />
+            </template>
+            <template v-if="!isMobile" #default>
+              {{ $t("core.common.buttons.save") }}
+            </template>
+          </VButton>
+          <VButton
+            v-if="isUpdateMode"
+            color="neutral"
+            :label="isMobile ? $t('core.common.buttons.setting') : undefined"
+            @click="handleOpenSettingModal"
+          >
+            <template #icon>
+              <IconSettings />
+            </template>
+            <template v-if="!isMobile" #default>
+              {{ $t("core.common.buttons.setting") }}
+            </template>
+          </VButton>
+          <VButton
+            color="primary"
+            :loading="publishing"
+            :label="isMobile ? $t('core.common.buttons.publish') : undefined"
+            @click="handlePublishClick"
+          >
+            <template #icon>
+              <IconSendPlaneFill />
+            </template>
+            <template v-if="!isMobile" #default>
+              {{ $t("core.common.buttons.publish") }}
+            </template>
+          </VButton>
+        </template>
+      </VPageHeader>
     </template>
-    <template #actions>
-      <EditorProviderSelector
-        v-if="editorProviders.length > 1"
-        :provider="currentEditorProvider"
-        :allow-forced-select="!isUpdateMode"
-        @select="handleChangeEditorProvider"
-      />
-      <VButton
-        v-if="isUpdateMode"
-        size="sm"
-        type="default"
-        @click="
-          $router.push({
-            name: 'SinglePageSnapshots',
-            query: { name: routeQueryName },
-          })
+
+    <div class="editor h-full overflow-hidden">
+      <component
+        :is="currentEditorProvider.component"
+        v-if="currentEditorProvider"
+        v-model:raw="formState.content.raw"
+        v-model:content="formState.content.content"
+        v-model:title="formState.page.spec.title"
+        v-model:cover="formState.page.spec.cover"
+        :upload="canManageAttachments ? handleUpload : undefined"
+        :upload-image="handleUploadImage"
+        :match-attachment-permalinks="
+          canManageAttachments ? handleMatchAttachmentPermalinks : undefined
         "
-      >
-        <template #icon>
-          <IconHistoryLine />
-        </template>
-        {{ $t("core.page_editor.actions.snapshots") }}
-      </VButton>
-      <VButton
-        size="sm"
-        type="default"
-        :loading="previewPending"
-        @click="handlePreview"
-      >
-        <template #icon>
-          <IconEye />
-        </template>
-        {{ $t("core.common.buttons.preview") }}
-      </VButton>
-      <VButton :loading="saving" size="sm" type="default" @click="handleSave">
-        <template #icon>
-          <IconSave />
-        </template>
-        {{ $t("core.common.buttons.save") }}
-      </VButton>
-      <VButton
-        v-if="isUpdateMode"
-        size="sm"
-        type="default"
-        @click="handleOpenSettingModal"
-      >
-        <template #icon>
-          <IconSettings />
-        </template>
-        {{ $t("core.common.buttons.setting") }}
-      </VButton>
-      <VButton
-        type="secondary"
-        :loading="publishing"
-        @click="handlePublishClick"
-      >
-        <template #icon>
-          <IconSendPlaneFill />
-        </template>
-        {{ $t("core.common.buttons.publish") }}
-      </VButton>
-    </template>
-  </VPageHeader>
-  <div class="editor border-t" style="height: calc(100vh - 3.5rem)">
-    <component
-      :is="currentEditorProvider.component"
-      v-if="currentEditorProvider"
-      v-model:raw="formState.content.raw"
-      v-model:content="formState.content.content"
-      v-model:title="formState.page.spec.title"
-      :upload-image="handleUploadImage"
-      class="h-full"
-      @update="handleSetContentCache"
-    />
-  </div>
+        class="h-full"
+        @update="handleSetContentCache"
+      />
+    </div>
+  </VPageShell>
 </template>

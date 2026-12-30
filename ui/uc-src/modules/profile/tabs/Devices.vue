@@ -45,8 +45,6 @@ function handleRevokeOtherDevices() {
       "core.uc_profile.device.operations.revoke_others.description"
     ),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     async onConfirm() {
       for (const device of otherDevices.value) {
         await ucApiClient.security.device.revokeDevice({
@@ -68,11 +66,11 @@ function handleRevokeOtherDevices() {
   <VLoading v-if="isLoading" />
 
   <TransitionGroup v-else appear name="fade">
-    <div class="overflow-hidden rounded-base border">
+    <div class="rounded-base overflow-hidden border">
       <VEntityContainer>
         <DeviceListItem
           v-for="device in data"
-          :key="device?.device.spec.sessionId"
+          :key="device.device.metadata.name"
           :device="device"
         />
       </VEntityContainer>

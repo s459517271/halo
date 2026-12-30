@@ -1,6 +1,4 @@
 <script lang="ts" setup>
-import { useRoleStore } from "@/stores/role";
-import { hasPermission } from "@/utils/permission";
 import {
   IconToolsFill,
   VButton,
@@ -9,16 +7,15 @@ import {
   VEntity,
   VEntityContainer,
   VEntityField,
+  VPageShell,
   VPageHeader,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { onMounted, ref } from "vue";
 import type { RouteRecordRaw } from "vue-router";
 import { useRouter } from "vue-router";
 
 const router = useRouter();
-const roleStore = useRoleStore();
-
-const { uiPermissions } = roleStore.permissions;
 const routes = ref<RouteRecordRaw[]>([]);
 
 async function isRouteValid(route?: RouteRecordRaw) {
@@ -32,7 +29,9 @@ async function isRouteValid(route?: RouteRecordRaw) {
   // Check if permissions is a function
   if (typeof meta.permissions === "function") {
     try {
-      return await meta.permissions(uiPermissions);
+      return await meta.permissions(
+        utils.permission.getUserPermissions() || []
+      );
     } catch (e) {
       console.error(
         `Error checking permissions for route ${String(route.name)}:`,
@@ -43,7 +42,7 @@ async function isRouteValid(route?: RouteRecordRaw) {
   }
 
   // Default behavior for array of permissions
-  return hasPermission(uiPermissions, meta.permissions as string[], true);
+  return utils.permission.has(meta?.permissions as string[], true);
 }
 
 // Use async function to set routes
@@ -72,14 +71,16 @@ onMounted(() => {
 </script>
 
 <template>
-  <VPageHeader :title="$t('core.tool.title')">
-    <template #icon>
-      <IconToolsFill />
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.tool.title')">
+        <template #icon>
+          <IconToolsFill />
+        </template>
+      </VPageHeader>
     </template>
-  </VPageHeader>
 
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
+    <VCard flush>
       <VEmpty
         v-if="!routes?.length"
         :title="$t('core.tool.empty.title')"
@@ -117,5 +118,5 @@ onMounted(() => {
         </VEntity>
       </VEntityContainer>
     </VCard>
-  </div>
+  </VPageShell>
 </template>

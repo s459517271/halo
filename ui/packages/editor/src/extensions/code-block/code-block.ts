@@ -1,96 +1,26 @@
-import MdiDeleteForeverOutline from "@/components/icon/MdiDeleteForeverOutline.vue";
+import TiptapCodeBlock from "@tiptap/extension-code-block";
+import { markRaw } from "vue";
+import MingcuteBracesLine from "~icons/mingcute/braces-line";
+import MingcuteDelete2Line from "@/components/icon/MingcuteDelete2Line.vue";
 import ToolbarItem from "@/components/toolbar/ToolbarItem.vue";
 import ToolboxItem from "@/components/toolbox/ToolboxItem.vue";
 import { i18n } from "@/locales";
-import {
-  EditorState,
-  Plugin,
-  PluginKey,
-  TextSelection,
-  type Transaction,
-} from "@/tiptap/pm";
 import {
   Editor,
   VueNodeViewRenderer,
   findParentNode,
   isActive,
   isNodeActive,
-  type CommandProps,
+  posToDOMRect,
   type Range,
-} from "@/tiptap/vue-3";
+} from "@/tiptap";
+import { EditorState, Plugin, PluginKey, TextSelection } from "@/tiptap/pm";
+import type { ExtensionOptions } from "@/types";
 import { deleteNode } from "@/utils";
-import TiptapCodeBlock from "@tiptap/extension-code-block";
-import { markRaw } from "vue";
-import MdiCodeBracesBox from "~icons/mdi/code-braces-box";
 import CodeBlockViewRenderer from "./CodeBlockViewRenderer.vue";
+import { setCodeBlockWithIndent } from "./set-code-block-with-indent";
 
-declare module "@/tiptap" {
-  interface Commands<ReturnType> {
-    codeIndent: {
-      codeIndent: () => ReturnType;
-      codeOutdent: () => ReturnType;
-    };
-  }
-}
-
-type IndentType = "indent" | "outdent";
-const updateIndent = (tr: Transaction, type: IndentType): Transaction => {
-  const { doc, selection } = tr;
-  if (!doc || !selection) return tr;
-  if (!(selection instanceof TextSelection)) {
-    return tr;
-  }
-  const { from, to } = selection;
-  doc.nodesBetween(from, to, (_node, pos) => {
-    if (from - to == 0 && type === "indent") {
-      tr.insertText("  ", from, to);
-      return false;
-    }
-
-    const precedeContent = doc.textBetween(pos + 1, from, "\n");
-    const precedeLineBreakPos = precedeContent.lastIndexOf("\n");
-    const startBetWeenIndex =
-      precedeLineBreakPos === -1 ? pos + 1 : pos + precedeLineBreakPos + 1;
-    const text = doc.textBetween(startBetWeenIndex, to, "\n");
-    if (type === "indent") {
-      let replacedStr = text.replace(/\n/g, "\n  ");
-      if (startBetWeenIndex === pos + 1) {
-        replacedStr = "  " + replacedStr;
-      }
-      tr.insertText(replacedStr, startBetWeenIndex, to);
-    } else {
-      let replacedStr = text.replace(/\n {2}/g, "\n");
-      if (startBetWeenIndex === pos + 1) {
-        const firstNewLineIndex = replacedStr.indexOf("  ");
-        if (firstNewLineIndex == 0) {
-          replacedStr = replacedStr.replace("  ", "");
-        }
-      }
-      tr.insertText(replacedStr, startBetWeenIndex, to);
-    }
-    return false;
-  });
-
-  return tr;
-};
-
-const getRenderContainer = (node: HTMLElement) => {
-  let container = node;
-  // 文本节点
-  if (container.nodeName === "#text") {
-    container = node.parentElement as HTMLElement;
-  }
-  while (
-    container &&
-    container.classList &&
-    !container.classList.contains("code-node")
-  ) {
-    container = container.parentElement as HTMLElement;
-  }
-  return container;
-};
-
-export interface Option {
+interface Option {
   label: string;
   value: string;
 }
@@ -125,6 +55,18 @@ export interface CodeBlockOptions {
    * @default null
    */
   defaultTheme: string | null | undefined;
+
+  /**
+   * Use Tiptap's built-in Tab and Shift-Tab indentation inside code blocks.
+   * @default true
+   */
+  enableTabIndentation: boolean | null | undefined;
+
+  /**
+   * Number of spaces inserted for code indentation.
+   * @default 2
+   */
+  tabSize: number | null | undefined;
 }
 
 export interface ExtensionCodeBlockOptions extends CodeBlockOptions {
@@ -156,13 +98,76 @@ export interface ExtensionCodeBlockOptions extends CodeBlockOptions {
       }>);
 }
 
-export default TiptapCodeBlock.extend<ExtensionCodeBlockOptions>({
-  allowGapCursor: true,
-  // It needs to have a higher priority than range-selection,
+export const CODE_BLOCK_BUBBLE_MENU_KEY = new PluginKey("codeBlockBubbleMenu");
+
+export const ExtensionCodeBlock = TiptapCodeBlock.extend<
+  ExtensionOptions & Partial<ExtensionCodeBlockOptions>
+>({
+  // It needs to have a higher priority than range-selection (100),
   // otherwise the Mod-a shortcut key will be overridden.
-  priority: 110,
+  // But it should be lower than paragraph (1000) to avoid Backspace issues.
+  priority: 101,
 
   fakeSelection: true,
+
+  haloEditorIndentation: {
+    keyboard: "passthrough",
+  },
+
+  addHaloEditorMetadata() {
+    const languages = Array.isArray(this.options.languages)
+      ? this.options.languages.map(({ value }) => value)
+      : undefined;
+    const themes = Array.isArray(this.options.themes)
+      ? this.options.themes.map(({ value }) => value)
+      : undefined;
+    return {
+      ai: {
+        description:
+          "A multi-line code block with optional language, syntax theme, and collapsed presentation.",
+        aliases: ["fenced code block"],
+        exposure: "recommended",
+        useWhen: [
+          "Presenting source code, configuration, terminal commands, or other preformatted text.",
+        ],
+        avoidWhen: ["The code fragment is short enough to remain inline."],
+        contentGuidelines: [
+          "Keep the code text verbatim and do not encode it as nested HTML.",
+          "Set the language when it is known so a highlighting extension can render it correctly.",
+        ],
+        attributeGuidance: {
+          language: {
+            description:
+              "Language identifier used for syntax highlighting and labeling.",
+            ...(languages?.length ? { allowedValues: languages } : {}),
+            examples: ["javascript", "java", "yaml", "bash"],
+            omitWhen: ["The language cannot be determined reliably."],
+          },
+          collapsed: {
+            description:
+              "Whether the editor initially displays the code block in a collapsed state.",
+            allowedValues: [true, false],
+            omitWhen: ["The code should be visible by default."],
+          },
+          theme: {
+            description:
+              "Syntax-highlighting theme identifier. Plugins may extend the available themes.",
+            ...(themes?.length ? { allowedValues: themes } : {}),
+            examples: ["github-dark", "github-light"],
+            omitWhen: ["The editor default theme should be used."],
+          },
+        },
+        generation: {
+          mode: "direct-html",
+        },
+        examples: [
+          "<pre><code>Plain preformatted text</code></pre>",
+          '<pre><code class="language-javascript">const greeting = "Hello";</code></pre>',
+          '<pre theme="github-dark" collapsed="true"><code class="language-typescript">const enabled: boolean = true;</code></pre>',
+        ],
+      },
+    };
+  },
 
   addAttributes() {
     return {
@@ -194,37 +199,9 @@ export default TiptapCodeBlock.extend<ExtensionCodeBlockOptions>({
     };
   },
 
-  addCommands() {
-    return {
-      ...this.parent?.(),
-      codeIndent:
-        () =>
-        ({ tr, state, dispatch }: CommandProps) => {
-          const { selection } = state;
-          tr = tr.setSelection(selection);
-          tr = updateIndent(tr, "indent");
-          if (tr.docChanged && dispatch) {
-            dispatch(tr);
-            return true;
-          }
-          return false;
-        },
-      codeOutdent:
-        () =>
-        ({ tr, state, dispatch }: CommandProps) => {
-          const { selection } = state;
-          tr = tr.setSelection(selection);
-          tr = updateIndent(tr, "outdent");
-          if (tr.docChanged && dispatch) {
-            dispatch(tr);
-            return true;
-          }
-          return false;
-        },
-    };
-  },
   addKeyboardShortcuts() {
     return {
+      ...this.parent?.(),
       Backspace: ({ editor }) => {
         if (!isNodeActive(editor.state, this.name)) {
           return false;
@@ -251,20 +228,8 @@ export default TiptapCodeBlock.extend<ExtensionCodeBlockOptions>({
 
         return false;
       },
-      Tab: () => {
-        if (this.editor.isActive("codeBlock")) {
-          return this.editor.chain().focus().codeIndent().run();
-        }
-        return false;
-      },
-      "Shift-Tab": () => {
-        if (this.editor.isActive("codeBlock")) {
-          return this.editor.chain().focus().codeOutdent().run();
-        }
-        return false;
-      },
       "Mod-a": () => {
-        if (this.editor.isActive("codeBlock")) {
+        if (this.editor.isActive(TiptapCodeBlock.name)) {
           const { tr, selection } = this.editor.state;
           const codeBlack = findParentNode(
             (node) => node.type.name === TiptapCodeBlock.name
@@ -273,7 +238,10 @@ export default TiptapCodeBlock.extend<ExtensionCodeBlockOptions>({
             return false;
           }
           const head = codeBlack.start;
-          const anchor = codeBlack.start + codeBlack.node.nodeSize - 1;
+          const anchor = codeBlack.start + codeBlack.node.content.size;
+          if (selection.from === head && selection.to === anchor) {
+            return false;
+          }
           const $head = tr.doc.resolve(head);
           const $anchor = tr.doc.resolve(anchor);
           this.editor.view.dispatch(
@@ -296,41 +264,49 @@ export default TiptapCodeBlock.extend<ExtensionCodeBlockOptions>({
       themes: [],
       defaultLanguage: null,
       defaultTheme: null,
+      enableTabIndentation: true,
+      tabSize: 2,
       getToolbarItems({ editor }: { editor: Editor }) {
         return {
           priority: 160,
           component: markRaw(ToolbarItem),
           props: {
             editor,
-            isActive: editor.isActive("codeBlock"),
-            icon: markRaw(MdiCodeBracesBox),
+            isActive: editor.isActive(TiptapCodeBlock.name),
+            icon: markRaw(MingcuteBracesLine),
             title: i18n.global.t("editor.common.codeblock.title"),
-            action: () => editor.chain().focus().toggleCodeBlock().run(),
+            action: () => {
+              if (editor.isActive(TiptapCodeBlock.name)) {
+                editor.chain().focus().toggleCodeBlock().run();
+                return;
+              }
+              setCodeBlockWithIndent(editor);
+            },
           },
         };
       },
       getCommandMenuItems() {
         return {
           priority: 80,
-          icon: markRaw(MdiCodeBracesBox),
+          icon: markRaw(MingcuteBracesLine),
           title: "editor.common.codeblock.title",
           keywords: ["codeblock", "daimakuai"],
           command: ({ editor, range }: { editor: Editor; range: Range }) => {
-            editor.chain().focus().deleteRange(range).setCodeBlock().run();
+            setCodeBlockWithIndent(editor, range);
           },
         };
       },
       getToolboxItems({ editor }: { editor: Editor }) {
         return [
           {
-            priority: 50,
+            priority: 60,
             component: markRaw(ToolboxItem),
             props: {
               editor,
-              icon: markRaw(MdiCodeBracesBox),
+              icon: markRaw(MingcuteBracesLine),
               title: i18n.global.t("editor.common.codeblock.title"),
               action: () => {
-                editor.chain().focus().setCodeBlock().run();
+                setCodeBlockWithIndent(editor);
               },
             },
           },
@@ -338,33 +314,45 @@ export default TiptapCodeBlock.extend<ExtensionCodeBlockOptions>({
       },
       getBubbleMenu() {
         return {
-          pluginKey: "codeBlockBubbleMenu",
-          shouldShow: ({ state }: { state: EditorState }) => {
+          pluginKey: CODE_BLOCK_BUBBLE_MENU_KEY,
+          shouldShow: ({ state }: { state: EditorState }): boolean => {
             return isActive(state, TiptapCodeBlock.name);
           },
-          getRenderContainer: (node: HTMLElement) => {
-            return getRenderContainer(node);
+          options: {
+            placement: "top-start",
+          },
+          getReferencedVirtualElement() {
+            const editor = this.editor;
+            if (!editor) {
+              return null;
+            }
+            const parentNode = findParentNode(
+              (node) => node.type.name === ExtensionCodeBlock.name
+            )(editor.state.selection);
+            if (parentNode) {
+              const domRect = posToDOMRect(
+                editor.view,
+                parentNode.pos,
+                parentNode.pos + parentNode.node.nodeSize
+              );
+              return {
+                getBoundingClientRect: () => domRect,
+                getClientRects: () => [domRect],
+              };
+            }
+            return null;
           },
           items: [
             {
               priority: 10,
               props: {
-                icon: markRaw(MdiDeleteForeverOutline),
+                icon: markRaw(MingcuteDelete2Line),
                 title: i18n.global.t("editor.common.button.delete"),
                 action: ({ editor }: { editor: Editor }) =>
                   deleteNode(TiptapCodeBlock.name, editor),
               },
             },
           ],
-        };
-      },
-      getDraggable() {
-        return {
-          getRenderContainer({ dom }: { dom: HTMLElement }) {
-            return {
-              el: getRenderContainer(dom),
-            };
-          },
         };
       },
     };

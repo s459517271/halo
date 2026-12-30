@@ -1,11 +1,9 @@
 <script lang="ts" setup>
-import HasPermission from "@/components/permission/HasPermission.vue";
-import { FormType } from "@/types/slug";
-import { formatDatetime, toISOString } from "@/utils/date";
 import useSlugify from "@console/composables/use-slugify";
 import type { FormKitNode } from "@formkit/core";
 import { publicApiClient } from "@halo-dev/api-client";
-import { IconRefreshLine } from "@halo-dev/components";
+import { IconRefreshLine, VButton } from "@halo-dev/components";
+import { FormType, utils } from "@halo-dev/ui-shared";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { PostFormState } from "../types";
@@ -34,7 +32,6 @@ const internalFormState = ref<PostFormState>(
     excerptAutoGenerate: true,
     excerptRaw: "",
     allowComment: true,
-    pinned: false,
     visible: "PUBLIC",
     publishTime: undefined,
     cover: undefined,
@@ -48,7 +45,9 @@ const emit = defineEmits<{
 function onSubmit(data: PostFormState) {
   emit("submit", {
     ...data,
-    publishTime: data.publishTime ? toISOString(data.publishTime) : undefined,
+    publishTime: data.publishTime
+      ? utils.date.toISOString(data.publishTime)
+      : undefined,
   });
 }
 
@@ -84,6 +83,8 @@ async function slugUniqueValidation(node: FormKitNode) {
   const { data: postsWithSameSlug } =
     await publicApiClient.content.post.queryPosts({
       fieldSelector,
+      page: 1,
+      size: 1,
     });
 
   return !postsWithSameSlug.total;
@@ -97,7 +98,7 @@ const isScheduledPublish = computed(() => {
 const publishTimeHelp = computed(() => {
   return isScheduledPublish.value
     ? t("core.post.settings.fields.publish_time.help.schedule_publish", {
-        datetime: formatDatetime(internalFormState.value.publishTime),
+        datetime: utils.date.format(internalFormState.value.publishTime),
       })
     : "";
 });
@@ -114,26 +115,28 @@ const publishTimeHelp = computed(() => {
     @submit="onSubmit"
   >
     <div>
-      <div class="md:grid md:grid-cols-4 md:gap-6">
+      <div class="md:grid! md:grid-cols-4 md:gap-6">
         <div class="md:col-span-1">
           <div class="sticky top-0">
-            <span class="text-base font-medium text-gray-900">
+            <span class="text-foreground text-base font-medium">
               {{ $t("core.post.settings.groups.general") }}
             </span>
           </div>
         </div>
-        <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+        <div
+          class="formkit-stack divide-border mt-5 divide-y md:col-span-3 md:mt-0!"
+        >
           <FormKit
             :label="$t('core.post.settings.fields.title.label')"
             type="text"
             name="title"
-            validation="required|length:0,100"
+            validation="required|length:0,1024"
           ></FormKit>
           <FormKit
             :label="$t('core.post.settings.fields.slug.label')"
             name="slug"
             type="text"
-            validation="required|length:0,100|slugUniqueValidation"
+            validation="required|length:0,1024|slugUniqueValidation"
             :validation-rules="{ slugUniqueValidation }"
             :validation-messages="{
               slugUniqueValidation: $t(
@@ -143,15 +146,16 @@ const publishTimeHelp = computed(() => {
             :help="$t('core.post.settings.fields.slug.help')"
           >
             <template #suffix>
-              <div
-                v-tooltip="$t('core.post.settings.fields.slug.refresh_message')"
-                class="group flex h-full cursor-pointer items-center border-l px-3 transition-all hover:bg-gray-100"
+              <VButton
+                :label="$t('core.post.settings.fields.slug.refresh_message')"
+                class="mr-[3px]"
+                size="xs"
                 @click="handleGenerateSlug(true)"
               >
-                <IconRefreshLine
-                  class="h-4 w-4 text-gray-500 group-hover:text-gray-700"
-                />
-              </div>
+                <template #icon>
+                  <IconRefreshLine />
+                </template>
+              </VButton>
             </template>
           </FormKit>
           <FormKit
@@ -178,33 +182,44 @@ const publishTimeHelp = computed(() => {
             :label="$t('core.post.settings.fields.raw_excerpt.label')"
             name="excerptRaw"
             type="textarea"
-            :rows="5"
+            auto-height
+            :max-auto-height="200"
             validation="length:0,1024"
           ></FormKit>
+          <HasPermission
+            :permissions="['system:attachments:view', 'uc:attachments:manage']"
+          >
+            <FormKit
+              name="cover"
+              :label="$t('core.post.settings.fields.cover.label')"
+              type="attachment"
+              width="50%"
+              aspect-ratio="16/9"
+              :accepts="['image/*']"
+              validation="length:0,1024"
+            ></FormKit>
+          </HasPermission>
         </div>
       </div>
 
       <div class="py-5">
-        <div class="border-t border-gray-200"></div>
+        <div class="border-border border-t"></div>
       </div>
 
-      <div class="md:grid md:grid-cols-4 md:gap-6">
+      <div class="md:grid! md:grid-cols-4 md:gap-6">
         <div class="md:col-span-1">
           <div class="sticky top-0">
-            <span class="text-base font-medium text-gray-900">
+            <span class="text-foreground text-base font-medium">
               {{ $t("core.post.settings.groups.advanced") }}
             </span>
           </div>
         </div>
-        <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+        <div
+          class="formkit-stack divide-border mt-5 divide-y md:col-span-3 md:mt-0!"
+        >
           <FormKit
             name="allowComment"
             :label="$t('core.post.settings.fields.allow_comment.label')"
-            type="checkbox"
-          ></FormKit>
-          <FormKit
-            :label="$t('core.post.settings.fields.pinned.label')"
-            name="pinned"
             type="checkbox"
           ></FormKit>
           <FormKit
@@ -222,22 +237,9 @@ const publishTimeHelp = computed(() => {
           <FormKit
             name="publishTime"
             :label="$t('core.post.settings.fields.publish_time.label')"
-            type="datetime-local"
-            min="0000-01-01T00:00"
-            max="9999-12-31T23:59"
+            type="datetimepicker"
             :help="publishTimeHelp"
           ></FormKit>
-          <HasPermission
-            :permissions="['system:attachments:view', 'uc:attachments:manage']"
-          >
-            <FormKit
-              name="cover"
-              :label="$t('core.post.settings.fields.cover.label')"
-              type="attachment"
-              :accepts="['image/*']"
-              validation="length:0,1024"
-            ></FormKit>
-          </HasPermission>
         </div>
       </div>
     </div>

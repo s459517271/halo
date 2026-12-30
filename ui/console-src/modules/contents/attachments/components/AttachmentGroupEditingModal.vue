@@ -1,12 +1,15 @@
 <script lang="ts" setup>
-import SubmitButton from "@/components/button/SubmitButton.vue";
-import { setFocus } from "@/formkit/utils/focus";
-import type { Group } from "@halo-dev/api-client";
-import { coreApiClient } from "@halo-dev/api-client";
+import type {
+  Group,
+  GroupV1alpha1ApiListGroupRequest,
+} from "@halo-dev/api-client";
+import { coreApiClient, paginate } from "@halo-dev/api-client";
 import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
-import { cloneDeep } from "lodash-es";
+import { cloneDeep } from "es-toolkit";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import SubmitButton from "@/components/button/SubmitButton.vue";
+import { setFocus } from "@/formkit/utils/focus";
 
 const props = withDefaults(
   defineProps<{
@@ -50,8 +53,13 @@ const handleSave = async () => {
         group: formState.value,
       });
     } else {
-      const { data: groups } = await coreApiClient.storage.group.listGroup();
-      const hasDisplayNameDuplicate = groups.items.some(
+      const groups = await paginate<GroupV1alpha1ApiListGroupRequest, Group>(
+        (params) => coreApiClient.storage.group.listGroup(params),
+        {
+          size: 1000,
+        }
+      );
+      const hasDisplayNameDuplicate = groups.some(
         (group) => group.spec.displayName === formState.value.spec.displayName
       );
       if (hasDisplayNameDuplicate) {
@@ -96,6 +104,7 @@ onMounted(() => {
       :config="{ validationVisibility: 'submit' }"
       type="form"
       :actions="false"
+      ignore
       @submit="handleSave"
     >
       <FormKit
@@ -113,13 +122,13 @@ onMounted(() => {
       <VSpace>
         <SubmitButton
           :loading="isSubmitting"
-          type="secondary"
+          color="primary"
           :text="$t('core.common.buttons.submit')"
           @submit="$formkit.submit('attachment-group-form')"
         >
         </SubmitButton>
         <VButton @click="modal?.close()">
-          {{ $t("core.common.buttons.cancel_and_shortcut") }}
+          {{ $t("core.common.buttons.cancel") }}
         </VButton>
       </VSpace>
     </template>

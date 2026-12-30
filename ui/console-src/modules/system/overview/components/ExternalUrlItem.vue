@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { useGlobalInfoFetch } from "@console/composables/use-global-info";
 import {
   IconRiPencilFill,
   VAlert,
+  VButton,
   VDescriptionItem,
 } from "@halo-dev/components";
+import { stores } from "@halo-dev/ui-shared";
+import { storeToRefs } from "pinia";
 import { computed, ref } from "vue";
 import ExternalUrlForm from "./ExternalUrlForm.vue";
 
-const { globalInfo } = useGlobalInfoFetch();
+const { globalInfo } = storeToRefs(stores.globalInfo());
 
 const isExternalUrlValid = computed(() => {
   if (!globalInfo.value) {
@@ -36,16 +38,23 @@ const showExternalUrlForm = ref(false);
       <span v-else>
         {{ $t("core.overview.fields_values.external_url.not_setup") }}
       </span>
-      <IconRiPencilFill
-        class="cursor-pointer text-sm text-gray-600 hover:text-gray-900"
+      <VButton
+        size="xs"
+        variant="ghost"
+        shape="circle"
+        :label="$t('core.common.buttons.edit')"
         @click="showExternalUrlForm = true"
-      />
+      >
+        <template #icon>
+          <IconRiPencilFill />
+        </template>
+      </VButton>
     </div>
     <ExternalUrlForm v-else @close="showExternalUrlForm = false" />
     <VAlert
       v-if="!isExternalUrlValid && !showExternalUrlForm"
-      class="mt-3"
-      type="warning"
+      class="mt-3 max-w-lg"
+      color="warning"
       :title="$t('core.common.text.warning')"
       :closable="false"
     >

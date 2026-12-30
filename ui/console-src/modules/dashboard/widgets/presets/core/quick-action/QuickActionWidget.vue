@@ -17,16 +17,15 @@ import {
   Toast,
   VButton,
   VModal,
+  VScrollArea,
   VSpace,
 } from "@halo-dev/components";
-import type { DashboardWidgetQuickActionItem } from "@halo-dev/console-shared";
-import { OverlayScrollbarsComponent } from "overlayscrollbars-vue";
+import type { DashboardWidgetQuickActionItem } from "@halo-dev/ui-shared";
 import { computed, markRaw, ref, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
+import { useDashboardQuickActionExtensionPoint } from "./composables/use-dashboard-extension-point";
 import QuickActionItem from "./QuickActionItem.vue";
 import ThemePreviewItem from "./ThemePreviewItem.vue";
-import { useDashboardQuickActionExtensionPoint } from "./composables/use-dashboard-extension-point";
 
 const props = defineProps<{
   editMode?: boolean;
@@ -35,7 +34,6 @@ const props = defineProps<{
   };
 }>();
 
-const router = useRouter();
 const { t } = useI18n();
 
 const emit = defineEmits<{
@@ -68,10 +66,8 @@ const presetItems: DashboardWidgetQuickActionItem[] = [
     title: t(
       "core.dashboard.widgets.presets.quickaction.actions.new_post.title"
     ),
-    action: () => {
-      router.push({
-        name: "PostEditor",
-      });
+    route: {
+      name: "PostEditor",
     },
     permissions: ["system:posts:manage"],
   },
@@ -81,10 +77,8 @@ const presetItems: DashboardWidgetQuickActionItem[] = [
     title: t(
       "core.dashboard.widgets.presets.quickaction.actions.new_page.title"
     ),
-    action: () => {
-      router.push({
-        name: "SinglePageEditor",
-      });
+    route: {
+      name: "SinglePageEditor",
     },
     permissions: ["system:singlepages:manage"],
   },
@@ -94,13 +88,11 @@ const presetItems: DashboardWidgetQuickActionItem[] = [
     title: t(
       "core.dashboard.widgets.presets.quickaction.actions.upload_attachment.title"
     ),
-    action: () => {
-      router.push({
-        name: "Attachments",
-        query: {
-          action: "upload",
-        },
-      });
+    route: {
+      name: "Attachments",
+      query: {
+        action: "upload",
+      },
     },
     permissions: ["system:attachments:manage"],
   },
@@ -110,10 +102,8 @@ const presetItems: DashboardWidgetQuickActionItem[] = [
     title: t(
       "core.dashboard.widgets.presets.quickaction.actions.theme_manage.title"
     ),
-    action: () => {
-      router.push({
-        name: "ThemeDetail",
-      });
+    route: {
+      name: "ThemeDetail",
     },
     permissions: ["system:themes:view"],
   },
@@ -123,10 +113,8 @@ const presetItems: DashboardWidgetQuickActionItem[] = [
     title: t(
       "core.dashboard.widgets.presets.quickaction.actions.plugin_manage.title"
     ),
-    action: () => {
-      router.push({
-        name: "Plugins",
-      });
+    route: {
+      name: "Plugins",
     },
     permissions: ["system:plugins:view"],
   },
@@ -136,13 +124,11 @@ const presetItems: DashboardWidgetQuickActionItem[] = [
     title: t(
       "core.dashboard.widgets.presets.quickaction.actions.new_user.title"
     ),
-    action: () => {
-      router.push({
-        name: "Users",
-        query: {
-          action: "create",
-        },
-      });
+    route: {
+      name: "Users",
+      query: {
+        action: "create",
+      },
     },
     permissions: ["system:users:manage"],
   },
@@ -160,8 +146,6 @@ const presetItems: DashboardWidgetQuickActionItem[] = [
         description: t(
           "core.dashboard.widgets.presets.quickaction.actions.refresh_search_engine.dialog_content"
         ),
-        confirmText: t("core.common.buttons.confirm"),
-        cancelText: t("core.common.buttons.cancel"),
         onConfirm: async () => {
           await consoleApiClient.content.indices.rebuildAllIndices();
           Toast.success(
@@ -172,7 +156,7 @@ const presetItems: DashboardWidgetQuickActionItem[] = [
         },
       });
     },
-    permissions: ["system:posts:manage"],
+    permissions: ["*"],
   },
 ];
 
@@ -220,29 +204,28 @@ const availableItems = computed(() => {
         <div class="flex-1 shrink text-base font-medium">
           {{ $t("core.dashboard.widgets.presets.quickaction.title") }}
         </div>
-        <IconSettings
+        <VButton
           v-if="editMode"
-          class="cursor-pointer hover:text-gray-600"
+          size="xs"
+          variant="ghost"
+          shape="circle"
+          :label="$t('core.dashboard_designer.config_modal.title')"
           @click="configVisible = true"
-        />
+        >
+          <template #icon>
+            <IconSettings />
+          </template>
+        </VButton>
       </div>
     </template>
-    <OverlayScrollbarsComponent
-      element="div"
-      :options="{ scrollbars: { autoHide: 'scroll' } }"
-      class="h-full w-full"
-      style="padding: 12px 16px"
-      defer
-    >
-      <div
-        class="grid grid-cols-1 gap-2 overflow-hidden @sm:grid-cols-2 @md:grid-cols-3"
-      >
+    <VScrollArea class="h-full w-full" content-class="py-3 px-4">
+      <div class="quick-action-grid grid grid-cols-1 gap-2 @sm:grid-cols-2">
         <template v-for="item in availableItems" :key="item.id">
           <QuickActionItem v-if="!item.component" :item="item" />
           <component :is="item.component" v-else :item="item" />
         </template>
       </div>
-    </OverlayScrollbarsComponent>
+    </VScrollArea>
   </WidgetCard>
   <VModal
     v-if="configVisible"
@@ -278,7 +261,7 @@ const availableItems = computed(() => {
     <template #footer>
       <VSpace>
         <VButton
-          type="secondary"
+          color="primary"
           @click="$formkit.submit('quick-action-widget-config')"
         >
           {{ $t("core.common.buttons.save") }}
@@ -290,3 +273,9 @@ const availableItems = computed(() => {
     </template>
   </VModal>
 </template>
+
+<style scoped>
+.quick-action-grid > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+</style>

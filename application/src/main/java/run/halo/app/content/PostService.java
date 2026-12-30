@@ -1,12 +1,12 @@
 package run.halo.app.content;
 
 import java.util.List;
-import org.springframework.lang.NonNull;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import run.halo.app.core.extension.content.Category;
 import run.halo.app.core.extension.content.Post;
 import run.halo.app.extension.ListResult;
+import run.halo.app.extension.Ref;
 
 /**
  * Service for {@link Post}.
@@ -18,11 +18,13 @@ public interface PostService {
 
     Mono<ListResult<ListedPost>> listPost(PostQuery query);
 
+    Mono<PostStatusCounts> getStatusCounts(PostQuery query);
+
     Mono<Post> draftPost(PostRequest postRequest);
 
     Mono<Post> updatePost(PostRequest postRequest);
 
-    Mono<Post> updateBy(@NonNull Post post);
+    Mono<Post> updateBy(Post post);
 
     Mono<ContentWrapper> getHeadContent(String postName);
 
@@ -33,6 +35,8 @@ public interface PostService {
     Mono<ContentWrapper> getReleaseContent(Post post);
 
     Mono<ContentWrapper> getContent(String snapshotName, String baseSnapshotName);
+
+    Mono<ContentWrapper> getContent(String snapshotName, String baseSnapshotName, Ref subjectRef);
 
     Flux<ListedSnapshotDto> listSnapshots(String name);
 

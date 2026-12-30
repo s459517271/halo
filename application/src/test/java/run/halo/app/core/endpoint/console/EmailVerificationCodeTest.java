@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -33,7 +34,7 @@ import run.halo.app.extension.ReactiveExtensionClient;
  * @see EmailVerificationService
  * @since 2.11.0
  */
-@ExtendWith(SpringExtension.class)
+@ExtendWith({SpringExtension.class, MockitoExtension.class})
 @WithMockUser(username = "fake-user", password = "fake-password")
 class EmailVerificationCodeTest {
 
@@ -60,22 +61,19 @@ class EmailVerificationCodeTest {
     @BeforeEach
     void setUp() {
         webClient = WebTestClient.bindToRouterFunction(endpoint.endpoint())
-            .apply(springSecurity())
-            .build();
+                .apply(springSecurity())
+                .build();
     }
 
     @Test
     void sendEmailVerificationCode() {
         var config = RateLimiterConfig.custom()
-            .limitRefreshPeriod(Duration.ofSeconds(10))
-            .limitForPeriod(1)
-            .build();
-        var sendCodeRateLimiter = RateLimiterRegistry.of(config)
-            .rateLimiter("send-email-verification-code-fake-user:hi@halo.run");
-        when(rateLimiterRegistry.rateLimiter(
-            "send-email-verification-code-fake-user:hi@halo.run",
-            "send-email-verification-code")
-        ).thenReturn(sendCodeRateLimiter);
+                .limitRefreshPeriod(Duration.ofSeconds(10))
+                .limitForPeriod(1)
+                .build();
+        var sendCodeRateLimiter = RateLimiterRegistry.of(config).rateLimiter("send-email-verification-code-fake-user");
+        when(rateLimiterRegistry.rateLimiter("send-email-verification-code-fake-user", "send-email-verification-code"))
+                .thenReturn(sendCodeRateLimiter);
 
         var user = new User();
         user.setMetadata(new Metadata());
@@ -83,52 +81,90 @@ class EmailVerificationCodeTest {
         user.setSpec(new User.UserSpec());
         user.getSpec().setEmail("hi@halo.run");
         when(emailVerificationService.sendVerificationCode(anyString(), anyString()))
-            .thenReturn(Mono.empty());
-        webClient.post()
-            .uri("/users/-/send-email-verification-code")
-            .bodyValue(Map.of("email", "hi@halo.run"))
-            .exchange()
-            .expectStatus()
-            .isOk();
+                .thenReturn(Mono.empty());
+        webClient
+                .post()
+                .uri("/users/-/send-email-verification-code")
+                .bodyValue(Map.of("email", "hi@halo.run"))
+                .exchange()
+                .expectStatus()
+                .isOk();
 
         // request again to trigger rate limit
-        webClient.post()
-            .uri("/users/-/send-email-verification-code")
-            .bodyValue(Map.of("email", "hi@halo.run"))
-            .exchange()
-            .expectStatus()
-            .isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        webClient
+                .post()
+                .uri("/users/-/send-email-verification-code")
+                .bodyValue(Map.of("email", "hi@halo.run"))
+                .exchange()
+                .expectStatus()
+                .isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    @Test
+    void sendEmailVerificationCodeShouldRateLimitPerUserNotPerEmail() {
+        var config = RateLimiterConfig.custom()
+                .limitRefreshPeriod(Duration.ofSeconds(10))
+                .limitForPeriod(1)
+                .build();
+        var sendCodeRateLimiter = RateLimiterRegistry.of(config).rateLimiter("send-email-verification-code-fake-user");
+        when(rateLimiterRegistry.rateLimiter("send-email-verification-code-fake-user", "send-email-verification-code"))
+                .thenReturn(sendCodeRateLimiter);
+
+        var user = new User();
+        user.setMetadata(new Metadata());
+        user.getMetadata().setName("fake-user");
+        user.setSpec(new User.UserSpec());
+        user.getSpec().setEmail("hi@halo.run");
+        when(emailVerificationService.sendVerificationCode(anyString(), anyString()))
+                .thenReturn(Mono.empty());
+        // first request with email A passes
+        webClient
+                .post()
+                .uri("/users/-/send-email-verification-code")
+                .bodyValue(Map.of("email", "hi@halo.run"))
+                .exchange()
+                .expectStatus()
+                .isOk();
+
+        // second request with a different email B should also be rate-limited
+        // because the limiter is per-user, not per-email
+        webClient
+                .post()
+                .uri("/users/-/send-email-verification-code")
+                .bodyValue(Map.of("email", "another@halo.run"))
+                .exchange()
+                .expectStatus()
+                .isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
     }
 
     @Test
     void verifyEmail() {
         var config = RateLimiterConfig.custom()
-            .limitRefreshPeriod(Duration.ofSeconds(10))
-            .limitForPeriod(1)
-            .build();
+                .limitRefreshPeriod(Duration.ofSeconds(10))
+                .limitForPeriod(1)
+                .build();
 
-        var verifyEmailRateLimiter = RateLimiterRegistry.of(config)
-            .rateLimiter("verify-email-fake-user");
+        var verifyEmailRateLimiter = RateLimiterRegistry.of(config).rateLimiter("verify-email-fake-user");
         when(rateLimiterRegistry.rateLimiter("verify-email-fake-user", "verify-email"))
-            .thenReturn(verifyEmailRateLimiter);
+                .thenReturn(verifyEmailRateLimiter);
 
-        when(emailVerificationService.verify(anyString(), anyString()))
-            .thenReturn(Mono.empty());
-        when(userService.confirmPassword(anyString(), anyString()))
-            .thenReturn(Mono.just(true));
-        webClient.post()
-            .uri("/users/-/verify-email")
-            .bodyValue(Map.of("code", "fake-code-1", "password", "123456"))
-            .exchange()
-            .expectStatus()
-            .isOk();
+        when(emailVerificationService.verify(anyString(), anyString())).thenReturn(Mono.empty());
+        when(userService.confirmPassword(anyString(), anyString())).thenReturn(Mono.just(true));
+        webClient
+                .post()
+                .uri("/users/-/verify-email")
+                .bodyValue(Map.of("code", "fake-code-1", "password", "123456"))
+                .exchange()
+                .expectStatus()
+                .isOk();
 
         // request again to trigger rate limit
-        webClient.post()
-            .uri("/users/-/verify-email")
-            .bodyValue(Map.of("code", "fake-code-2", "password", "123456"))
-            .exchange()
-            .expectStatus()
-            .isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        webClient
+                .post()
+                .uri("/users/-/verify-email")
+                .bodyValue(Map.of("code", "fake-code-2", "password", "123456"))
+                .exchange()
+                .expectStatus()
+                .isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
     }
 }

@@ -18,20 +18,14 @@ halo:
   security:
     basic-auth:
       disabled: false
-  console:
-    proxy:
-      endpoint: http://localhost:3000/
-      enabled: true
-  uc:
-    proxy:
-      endpoint: http://localhost:4000/
-      enabled: true
   plugin:
     runtime-mode: development # development, deployment
   work-dir: ${user.home}/halo2-dev
 logging:
   level:
-    run.halo.app: DEBUG
+    org.springframework.data.r2dbc: DEBUG
+    org.springframework.r2dbc: DEBUG
+    run.halo: DEBUG
     web: DEBUG
     org.springframework.boot.autoconfigure.web.reactive.error.AbstractErrorWebExceptionHandler: DEBUG
 springdoc:

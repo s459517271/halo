@@ -1,11 +1,11 @@
 server:
   port: 8090
-  forward-headers-strategy: native
+  request:
+    header:
+      forwarded:
+        strategy: web-server
   compression:
     enabled: true
-  error:
-    whitelabel:
-      enabled: false
 spring:
   output:
     ansi:
@@ -18,11 +18,20 @@ spring:
     init:
       mode: always
       platform: h2
-  codec:
-    max-in-memory-size: 10MB
+  http:
+    codecs:
+      max-in-memory-size: 10MB
+  webflux:
+    multipart:
+      # Spring Boot 4.2 lowered the default per-part disk limit to 1MB,
+      # which is too small for attachment and theme/plugin uploads.
+      max-disk-usage-per-part: -1
   messages:
     basename: config.i18n.messages
   web:
+    error:
+      whitelabel:
+        enabled: false
     resources:
       cache:
         cachecontrol:
@@ -50,6 +59,11 @@ halo:
       - name: email
         href: /password-reset/email
         icon: /images/password-reset-methods/email.svg
+  notification:
+    auto-cleanup:
+      enabled: false          # Set to true to enable automatic notification cleanup
+      retention-days: 30      # Delete notifications older than this many days (0 = disabled)
+      cleanup-cron: "0 0 3 * * ?"  # Cron expression: default is daily at 3:00 AM
 
 springdoc:
   api-docs:
@@ -94,7 +108,11 @@ resilience4j.ratelimiter:
     authentication:
       limitForPeriod: 3
       limitRefreshPeriod: 1m
-      timeoutDuration: 0
+      timeoutDuration: 0s
+    totp-validation:
+      limitForPeriod: 5
+      limitRefreshPeriod: 5m
+      timeoutDuration: 0s
     comment-creation:
       limitForPeriod: 10
       limitRefreshPeriod: 1m
@@ -119,3 +137,23 @@ resilience4j.ratelimiter:
       limitForPeriod: 10
       limitRefreshPeriod: 1m
       timeoutDuration: 0s
+    send-login-email-code:
+      limitForPeriod: 3
+      limitRefreshPeriod: 1m
+      timeoutDuration: 0s
+    verify-login-email-code:
+      limitForPeriod: 3
+      limitRefreshPeriod: 1m
+      timeoutDuration: 0s
+    send-sudo-code:
+      limitForPeriod: 1
+      limitRefreshPeriod: 1m
+      timeoutDuration: 0s
+    sudo-confirm:
+      limitForPeriod: 5
+      limitRefreshPeriod: 5m
+      timeoutDuration: 0s
+r2dbc:
+  migrate:
+    resources-path: classpath:/db/migration/${spring.sql.init.platform}/*.sql
+    dialect: ${spring.sql.init.platform}

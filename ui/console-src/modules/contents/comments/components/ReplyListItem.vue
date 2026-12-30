@@ -1,8 +1,5 @@
 <script lang="ts" setup>
-import EntityDropdownItems from "@/components/entity/EntityDropdownItems.vue";
-import HasPermission from "@/components/permission/HasPermission.vue";
-import { formatDatetime, relativeTimeTo } from "@/utils/date";
-import { usePermission } from "@/utils/permission";
+import { useEntityFieldItemExtensionPoint } from "@console/composables/use-entity-extension-points";
 import { useOperationItemExtensionPoint } from "@console/composables/use-operation-extension-points";
 import type { ListedComment, ListedReply } from "@halo-dev/api-client";
 import { coreApiClient } from "@halo-dev/api-client";
@@ -17,17 +14,23 @@ import {
   VStatusDot,
   VTag,
 } from "@halo-dev/components";
-import type { OperationItem } from "@halo-dev/console-shared";
+import {
+  utils,
+  type EntityFieldItem,
+  type OperationItem,
+} from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
-import { computed, inject, markRaw, ref, type Ref, toRefs } from "vue";
+import { computed, inject, markRaw, ref, toRefs, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
+import EntityFieldItems from "@/components/entity-fields/EntityFieldItems.vue";
+import EntityDropdownItems from "@/components/entity/EntityDropdownItems.vue";
 import { useCommentLastReadTimeMutate } from "../composables/use-comment-last-readtime-mutate";
-import { useContentProviderExtensionPoint } from "../composables/use-content-provider-extension-point";
+import CollapsibleCommentContent from "./CollapsibleCommentContent.vue";
+import CommentEditingModal from "./CommentEditingModal.vue";
 import OwnerButton from "./OwnerButton.vue";
 import ReplyCreationModal from "./ReplyCreationModal.vue";
 import ReplyDetailModal from "./ReplyDetailModal.vue";
 
-const { currentUserHasPermission } = usePermission();
 const { t } = useI18n();
 const queryClient = useQueryClient();
 
@@ -38,12 +41,17 @@ const props = withDefaults(
     replies?: ListedReply[];
   }>(),
   {
-    reply: undefined,
     replies: undefined,
   }
 );
 
 const { reply } = toRefs(props);
+
+const { data: fields } = useEntityFieldItemExtensionPoint<ListedReply>(
+  "reply:list-item:field:create",
+  reply,
+  computed((): EntityFieldItem[] => [])
+);
 
 const creationTime = computed(() => {
   return (
@@ -69,8 +77,6 @@ const handleDelete = async () => {
     title: t("core.comment.operations.delete_reply.title"),
     description: t("core.common.dialog.descriptions.cannot_be_recovered"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       try {
         await coreApiClient.content.reply.deleteReply({
@@ -114,6 +120,24 @@ async function handleCancelApprove() {
   });
 }
 
+async function handleToggleHidden() {
+  await coreApiClient.content.reply.patchReply({
+    name: props.reply.reply.metadata.name,
+    jsonPatchInner: [
+      {
+        op: "add",
+        path: "/spec/hidden",
+        value: !props.reply.reply.spec.hidden,
+      },
+    ],
+  });
+  Toast.success(t("core.common.toast.operation_success"));
+  queryClient.invalidateQueries({
+    queryKey: ["core:comment-replies", props.comment.comment.metadata.name],
+  });
+  queryClient.invalidateQueries({ queryKey: ["core:comments"] });
+}
+
 // Show hovered reply
 const hoveredReply = inject<Ref<ListedReply | undefined>>("hoveredReply");
 
@@ -132,6 +156,7 @@ const isHoveredReply = computed(() => {
 // Create reply
 const replyModal = ref(false);
 const detailModalVisible = ref(false);
+const editingModalVisible = ref(false);
 
 const { mutate: updateCommentLastReadTimeMutate } =
   useCommentLastReadTimeMutate(props.comment);
@@ -146,7 +171,7 @@ function onReplyCreationModalClose() {
   detailModalVisible.value = false;
 }
 
-const { operationItems } = useOperationItemExtensionPoint<ListedReply>(
+const { data: operationItems } = useOperationItemExtensionPoint<ListedReply>(
   "reply:list-item:operation:create",
   reply,
   computed((): OperationItem<ListedReply>[] => [
@@ -170,7 +195,29 @@ const { operationItems } = useOperationItemExtensionPoint<ListedReply>(
       },
     },
     {
+      priority: 15,
+      component: markRaw(VDropdownItem),
+      label: t("core.common.buttons.edit"),
+      permissions: ["system:comments:manage"],
+      hidden: !!props.reply.reply.metadata.deletionTimestamp,
+      action: () => {
+        editingModalVisible.value = true;
+      },
+    },
+    {
       priority: 20,
+      component: markRaw(VDropdownItem),
+      label: t(
+        props.reply.reply.spec.hidden
+          ? "core.comment.operations.make_public.button"
+          : "core.comment.operations.make_private.button"
+      ),
+      permissions: ["system:comments:manage"],
+      hidden: !!props.reply.reply.metadata.deletionTimestamp,
+      action: handleToggleHidden,
+    },
+    {
+      priority: 25,
       component: markRaw(VDropdownDivider),
     },
     {
@@ -195,11 +242,14 @@ const { operationItems } = useOperationItemExtensionPoint<ListedReply>(
     },
   ])
 );
-
-const { data: contentProvider } = useContentProviderExtensionPoint();
 </script>
 
 <template>
+  <CommentEditingModal
+    v-if="editingModalVisible"
+    :target="reply.reply"
+    @close="editingModalVisible = false"
+  />
   <ReplyCreationModal
     v-if="replyModal"
     :comment="comment"
@@ -215,10 +265,11 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
   />
   <VEntity
     v-bind="$attrs"
-    class="border-l border-dashed !border-gray-200"
+    class="!border-border border-l border-dashed"
     :class="{ 'animate-breath': isHoveredReply }"
   >
     <template #start>
+      <EntityFieldItems :fields="fields?.start || []" />
       <VEntityField width="100%" max-width="100%">
         <template #description>
           <div class="flex flex-col gap-2">
@@ -227,36 +278,38 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
                 :owner="reply?.owner"
                 @click="detailModalVisible = true"
               />
-              <VTag v-if="comment.comment.spec.hidden">
+              <VTag
+                v-if="reply.reply.spec.hidden || comment.comment.spec.hidden"
+              >
                 {{ $t("core.comment.list.fields.private") }}
               </VTag>
-              <span class="whitespace-nowrap text-sm text-gray-900">
+              <span class="text-foreground text-sm whitespace-nowrap">
                 {{ $t("core.comment.text.replied_below") }}
               </span>
             </div>
             <div>
               <a
                 v-if="quoteReply"
-                class="mr-1 inline-flex flex-row items-center gap-1 rounded bg-slate-100 px-1 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-200 hover:text-slate-800 hover:underline"
+                class="bg-surface-muted text-foreground-secondary hover:text-foreground mr-1 inline-flex flex-row items-center gap-1 rounded-sm px-1 py-0.5 text-xs font-medium hover:underline"
                 href="javascript:void(0)"
                 @mouseenter="handleShowQuoteReply(true)"
                 @mouseleave="handleShowQuoteReply(false)"
               >
                 <IconReplyLine />
                 <span>{{ quoteReply.owner.displayName }}</span> </a
-              ><br v-if="quoteReply" /><component
-                :is="contentProvider?.component"
+              ><br v-if="quoteReply" /><CollapsibleCommentContent
                 :content="reply?.reply.spec.content"
               />
             </div>
             <HasPermission :permissions="['system:comments:manage']">
               <div class="flex items-center gap-3 text-xs">
-                <span
-                  class="cursor-pointer select-none text-gray-700 hover:text-gray-900"
+                <button
+                  type="button"
+                  class="text-foreground-secondary hover:text-foreground cursor-pointer rounded-xs select-none"
                   @click="replyModal = true"
                 >
                   {{ $t("core.comment.operations.reply.button") }}
-                </span>
+                </button>
               </div>
             </HasPermission>
           </div>
@@ -264,10 +317,11 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
       </VEntityField>
     </template>
     <template #end>
+      <EntityFieldItems :fields="fields?.end || []" />
       <VEntityField v-if="!reply?.reply.spec.approved">
         <template #description>
           <VStatusDot
-            state="warning"
+            color="warning"
             animate
             :text="$t('core.comment.list.fields.pending_review')"
           />
@@ -276,22 +330,25 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
       <VEntityField v-if="reply?.reply.metadata.deletionTimestamp">
         <template #description>
           <VStatusDot
-            v-tooltip="$t('core.common.status.deleting')"
-            state="warning"
+            :label="$t('core.common.status.deleting')"
+            color="warning"
             animate
           />
         </template>
       </VEntityField>
       <VEntityField
-        v-tooltip="formatDatetime(creationTime)"
-        :description="relativeTimeTo(creationTime)"
+        v-tooltip="utils.date.format(creationTime)"
+        :description="utils.date.timeAgo(creationTime)"
       />
     </template>
     <template
-      v-if="currentUserHasPermission(['system:comments:manage'])"
+      v-if="utils.permission.has(['system:comments:manage'])"
       #dropdownItems
     >
-      <EntityDropdownItems :dropdown-items="operationItems" :item="reply" />
+      <EntityDropdownItems
+        :dropdown-items="operationItems || []"
+        :item="reply"
+      />
     </template>
   </VEntity>
 </template>

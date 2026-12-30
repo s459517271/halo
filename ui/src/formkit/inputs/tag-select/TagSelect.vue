@@ -1,23 +1,38 @@
 <script lang="ts" setup>
-import HasPermission from "@/components/permission/HasPermission.vue";
-import { usePermission } from "@/utils/permission";
 import PostTag from "@console/modules/contents/posts/tags/components/PostTag.vue";
-import { usePostTag } from "@console/modules/contents/posts/tags/composables/use-post-tag";
+import { useAllPostTagsQuery } from "@console/modules/contents/posts/tags/composables/use-post-tag";
 import type { FormKitFrameworkContext } from "@formkit/core";
 import type { Tag } from "@halo-dev/api-client";
 import { coreApiClient } from "@halo-dev/api-client";
 import {
   IconArrowRight,
   IconCheckboxCircle,
-  IconClose,
+  VPopover,
+  VScrollArea,
 } from "@halo-dev/components";
-import { onClickOutside } from "@vueuse/core";
+import { utils } from "@halo-dev/ui-shared";
+import { useEventListener } from "@vueuse/core";
 import Fuse from "fuse.js";
 import ShortUniqueId from "short-unique-id";
 import { slugify } from "transliteration";
-import { computed, ref, watch, type PropType } from "vue";
+import {
+  computed,
+  nextTick,
+  ref,
+  useTemplateRef,
+  watch,
+  type PropType,
+} from "vue";
+import {
+  applyDataPermissionGuard,
+  noPermissionMessage,
+} from "@/formkit/utils/permission";
 
-const { currentUserHasPermission } = usePermission();
+const tagPermissions = [
+  "system:posts:view",
+  "system:posts:manage",
+  "uc:posts:manage",
+];
 
 const props = defineProps({
   context: {
@@ -42,13 +57,65 @@ const multiple = computed(() => {
 const selectedTag = ref<Tag>();
 const dropdownVisible = ref(false);
 const text = ref("");
-const wrapperRef = ref<HTMLElement>();
+const inputRef = useTemplateRef<HTMLInputElement>("inputRef");
 
-onClickOutside(wrapperRef, () => {
-  dropdownVisible.value = false;
+const listboxId = computed(() => `${props.context.id}-listbox`);
+
+const activeOptionId = computed(() => {
+  if (!dropdownVisible.value || !selectedTag.value) {
+    return undefined;
+  }
+  return selectedTag.value.metadata.name;
 });
 
-const { tags: postTags, handleFetchTags } = usePostTag();
+let blockEscapeKeyup = false;
+
+// Escape closes the panel through the popover itself. The surrounding modal
+// also listens for Escape on keyup, so swallow that keyup once the panel has
+// handled the key.
+useEventListener(
+  window,
+  "keydown",
+  (event: KeyboardEvent) => {
+    if (event.key === "Escape" && dropdownVisible.value) {
+      blockEscapeKeyup = true;
+    }
+  },
+  { capture: true }
+);
+
+useEventListener(
+  window,
+  "keyup",
+  (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !blockEscapeKeyup) {
+      return;
+    }
+    blockEscapeKeyup = false;
+    event.stopPropagation();
+  },
+  { capture: true }
+);
+
+// The non-modal popover moves focus to its content when it mounts, so return
+// the focus to the search input after the panel has rendered.
+watch(dropdownVisible, async (visible) => {
+  if (!visible) {
+    return;
+  }
+  await nextTick();
+  await nextTick();
+  inputRef.value?.focus();
+});
+
+const canViewTags = applyDataPermissionGuard(
+  props.context.node,
+  tagPermissions
+);
+
+const { data: postTags, refetch: handleFetchTags } = useAllPostTagsQuery({
+  enabled: canViewTags,
+});
 
 // search
 let fuse: Fuse<Tag> | undefined = undefined;
@@ -81,6 +148,16 @@ watch(
       useExtendedSearch: true,
       threshold: 0.2,
     });
+    if (props.context) {
+      // eslint-disable-next-line vue/no-mutating-props
+      props.context.options =
+        postTags.value?.map((tag) => {
+          return {
+            label: tag.spec.displayName,
+            value: tag.metadata.name,
+          };
+        }) || [];
+    }
   },
   {
     immediate: true,
@@ -123,16 +200,30 @@ const handleSelect = (tag: Tag) => {
       props.context.node.input([...currentValue, tag.metadata.name]);
       text.value = "";
     }
-    return;
+  } else {
+    props.context.node.input(
+      tag.metadata.name === props.context._value ? "" : tag.metadata.name
+    );
   }
-
-  props.context.node.input(
-    tag.metadata.name === props.context._value ? "" : tag.metadata.name
-  );
+  // Selecting with the mouse moves the focus away from the input, so put it
+  // back once the tag has been selected.
+  nextTick(() => inputRef.value?.focus());
 };
 
 const handleKeydown = (e: KeyboardEvent) => {
+  if (e.key === "Escape") {
+    return;
+  }
+
   if (!searchResults.value) return;
+
+  if (!dropdownVisible.value) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      dropdownVisible.value = true;
+    }
+    return;
+  }
 
   if (e.key === "ArrowDown") {
     e.preventDefault();
@@ -177,25 +268,28 @@ const handleKeydown = (e: KeyboardEvent) => {
 };
 
 const scrollToSelected = () => {
-  const selectedNodeName = selectedTag.value
-    ? selectedTag.value?.metadata.name
-    : "tag-create";
+  // Wait for the options to render before looking them up.
+  nextTick(() => {
+    const selectedNodeName = selectedTag.value
+      ? selectedTag.value?.metadata.name
+      : "tag-create";
 
-  const selectedNode = document.getElementById(selectedNodeName);
+    const selectedNode = document.getElementById(selectedNodeName);
 
-  if (selectedNode) {
-    selectedNode.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest",
-      inline: "start",
-    });
-  }
+    if (selectedNode) {
+      selectedNode.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+        inline: "start",
+      });
+    }
+  });
 };
 
 const uid = new ShortUniqueId();
 
 const handleCreateTag = async () => {
-  if (!currentUserHasPermission(["system:posts:manage"])) {
+  if (!utils.permission.has(["system:posts:manage"])) {
     return;
   }
 
@@ -204,6 +298,8 @@ const handleCreateTag = async () => {
   // Check if slug is unique, if not, add -1 to the slug
   const { data: tagsWithSameSlug } = await coreApiClient.content.tag.listTag({
     fieldSelector: [`spec.slug=${slug}`],
+    page: 1,
+    size: 1,
   });
 
   if (tagsWithSameSlug.total) {
@@ -215,7 +311,6 @@ const handleCreateTag = async () => {
       spec: {
         displayName: text.value,
         slug,
-        color: "#ffffff",
         cover: "",
       },
       apiVersion: "content.halo.run/v1alpha1",
@@ -254,78 +349,119 @@ const handleDelete = () => {
 </script>
 
 <template>
-  <div
-    ref="wrapperRef"
-    :class="context.classes['post-tags-wrapper']"
-    @keydown="handleKeydown"
+  <VPopover
+    v-model:open="dropdownVisible"
+    :disabled="!canViewTags"
+    :arrow="false"
+    match-trigger-width
+    :offset="10"
+    content-class="!p-0 overflow-hidden"
+    @open-auto-focus.prevent
   >
-    <div :class="context.classes['post-tags']">
-      <div
-        v-for="(tag, index) in selectedTags"
-        :key="index"
-        :class="context.classes['post-tag-wrapper']"
-      >
-        <PostTag :tag="tag" rounded>
-          <template #rightIcon>
-            <IconClose
-              :class="context.classes['post-tag-close']"
-              @click="handleSelect(tag)"
-            />
-          </template>
-        </PostTag>
-      </div>
-      <input
-        :value="text"
-        :class="context.classes.input"
-        type="text"
-        @input="onTextInput"
-        @focus="dropdownVisible = true"
-        @keydown.delete="handleDelete"
-      />
-    </div>
-
     <div
-      :class="context.classes['post-tags-button']"
-      @click="dropdownVisible = !dropdownVisible"
+      :class="context.classes['post-tags-wrapper']"
+      role="group"
+      @keydown="handleKeydown"
     >
-      <IconArrowRight class="rotate-90 text-gray-500 hover:text-gray-700" />
-    </div>
+      <!-- Keep chip interactions from toggling the popover through the trigger. -->
+      <div :class="context.classes['post-tags']" @click.stop>
+        <div
+          v-for="(tag, index) in selectedTags"
+          :key="index"
+          :class="context.classes['post-tag-wrapper']"
+        >
+          <PostTag :tag="tag" closable rounded @close="handleSelect(tag)" />
+        </div>
+        <input
+          ref="inputRef"
+          :value="text"
+          :class="context.classes.input"
+          :aria-label="context.label"
+          :aria-controls="listboxId"
+          :aria-expanded="dropdownVisible"
+          :aria-activedescendant="activeOptionId"
+          aria-autocomplete="list"
+          role="combobox"
+          type="text"
+          :disabled="!canViewTags"
+          :placeholder="canViewTags ? undefined : noPermissionMessage()"
+          @input="onTextInput"
+          @click.stop="dropdownVisible = true"
+          @focus="dropdownVisible = true"
+          @keydown.delete="handleDelete"
+        />
+      </div>
 
-    <div v-if="dropdownVisible" :class="context.classes['dropdown-wrapper']">
-      <ul class="p-1">
-        <HasPermission
-          v-if="text.trim()"
-          :permissions="['system:posts:manage']"
-        >
-          <li
-            id="tag-create"
-            class="group flex cursor-pointer items-center justify-between rounded p-2"
-            :class="{
-              'bg-gray-100': selectedTag === undefined,
-            }"
-            @click="handleCreateTag"
-          >
-            <span class="text-xs text-gray-700 group-hover:text-gray-900">
-              {{ $t("core.formkit.tag_select.creation_label", { text: text }) }}
-            </span>
-          </li>
-        </HasPermission>
-        <li
-          v-for="tag in searchResults"
-          :id="tag.metadata.name"
-          :key="tag.metadata.name"
-          class="group flex cursor-pointer items-center justify-between rounded p-2 hover:bg-gray-100"
-          :class="{
-            'bg-gray-100': selectedTag?.metadata.name === tag.metadata.name,
-          }"
-          @click="handleSelect(tag)"
-        >
-          <div class="inline-flex items-center overflow-hidden">
-            <PostTag :tag="tag" />
-          </div>
-          <IconCheckboxCircle v-if="isSelected(tag)" class="text-primary" />
-        </li>
-      </ul>
+      <div
+        :class="[
+          context.classes['post-tags-button'],
+          { 'cursor-not-allowed opacity-60': !canViewTags },
+        ]"
+      >
+        <IconArrowRight
+          class="text-foreground-muted hover:text-foreground-secondary rotate-90"
+        />
+      </div>
     </div>
-  </div>
+    <template #content>
+      <VScrollArea
+        :class="context.classes['dropdown-wrapper']"
+        :viewport-class="context.classes['dropdown-viewport']"
+      >
+        <ul
+          :id="listboxId"
+          :aria-multiselectable="multiple || undefined"
+          class="p-1"
+          role="listbox"
+        >
+          <HasPermission
+            v-if="text.trim()"
+            :permissions="['system:posts:manage']"
+          >
+            <li
+              id="tag-create"
+              class="group rounded-base flex cursor-pointer items-center justify-between p-2"
+              :class="{
+                'bg-surface-muted': selectedTag === undefined,
+              }"
+              :aria-selected="false"
+              role="option"
+              @click="handleCreateTag"
+            >
+              <span
+                class="text-foreground-secondary group-hover:text-foreground text-xs"
+              >
+                {{
+                  $t("core.formkit.tag_select.creation_label", { text: text })
+                }}
+              </span>
+            </li>
+          </HasPermission>
+          <li
+            v-for="tag in searchResults"
+            :id="tag.metadata.name"
+            :key="tag.metadata.name"
+            class="group rounded-base flex cursor-pointer items-center justify-between p-2"
+            :class="{
+              'bg-surface-selected':
+                selectedTag?.metadata.name === tag.metadata.name,
+              'hover:bg-surface-hover':
+                selectedTag?.metadata.name !== tag.metadata.name,
+            }"
+            :aria-selected="isSelected(tag)"
+            role="option"
+            @click="handleSelect(tag)"
+          >
+            <div class="inline-flex items-center overflow-hidden">
+              <PostTag :tag="tag" />
+            </div>
+            <IconCheckboxCircle
+              v-if="isSelected(tag)"
+              class="text-primary-strong"
+            />
+          </li>
+        </ul>
+      </VScrollArea>
+    </template>
+  </VPopover>
 </template>

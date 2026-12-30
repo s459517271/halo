@@ -1,17 +1,18 @@
 <script lang="ts" setup>
-import { useEditorExtensionPoints } from "@/composables/use-editor-extension-points";
 import {
   IconExchange,
   VAvatar,
   VDropdown,
   VDropdownItem,
 } from "@halo-dev/components";
-import type { EditorProvider } from "@halo-dev/console-shared";
+import type { EditorProvider } from "@halo-dev/ui-shared";
+import { useMediaQuery } from "@vueuse/core";
+import { useEditorExtensionPoints } from "@/composables/use-editor-extension-points";
 
 withDefaults(
   defineProps<{
     provider?: EditorProvider;
-    allowForcedSelect: boolean;
+    allowForcedSelect?: boolean;
   }>(),
   {
     provider: undefined,
@@ -26,20 +27,33 @@ const emit = defineEmits<{
 const { editorProviders, fetchEditorProviders } = useEditorExtensionPoints();
 
 fetchEditorProviders();
+
+const isMobile = useMediaQuery("(max-width: 639px)");
 </script>
 
 <template>
   <VDropdown>
     <div
-      class="group flex w-full cursor-pointer items-center gap-2 rounded p-1 hover:bg-gray-100"
+      class="group hover:bg-surface-hover rounded-base active:bg-surface-pressed flex h-[var(--ui-control-height-md)] cursor-pointer items-center gap-1.5 px-2.5 transition-colors"
+      :class="{ 'w-full': !isMobile }"
     >
-      <VAvatar v-if="provider?.logo" :src="provider.logo" size="xs"></VAvatar>
+      <VAvatar
+        v-if="provider?.logo"
+        :src="provider.logo"
+        size="xs"
+        width="1.25rem"
+        height="1.25rem"
+        :style="{ borderRadius: 'var(--ui-radius-sm)' }"
+      ></VAvatar>
       <div
-        class="select-none whitespace-nowrap text-sm text-gray-600 group-hover:text-gray-900"
+        v-if="!isMobile"
+        class="text-foreground-secondary group-hover:text-foreground text-sm whitespace-nowrap select-none"
       >
         {{ provider?.displayName }}
       </div>
-      <IconExchange class="h-4 w-4 text-gray-600 group-hover:text-gray-900" />
+      <IconExchange
+        class="text-foreground-secondary group-hover:text-foreground h-5 w-5"
+      />
     </div>
     <template #popper>
       <VDropdownItem
@@ -54,6 +68,7 @@ fetchEditorProviders();
             'core.components.editor_provider_selector.tooltips.disallow'
           ),
         }"
+        checkable
         :selected="provider?.name === editorProvider.name"
         :disabled="
           !allowForcedSelect &&

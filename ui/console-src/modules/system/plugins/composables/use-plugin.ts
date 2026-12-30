@@ -1,5 +1,3 @@
-import { usePluginModuleStore } from "@/stores/plugin";
-import { usePermission } from "@/utils/permission";
 import {
   PluginStatusPhaseEnum,
   consoleApiClient,
@@ -7,29 +5,99 @@ import {
   type Plugin,
   type SettingForm,
 } from "@halo-dev/api-client";
-import { Dialog, Toast } from "@halo-dev/components";
-import type { PluginTab } from "@halo-dev/console-shared";
-import { useMutation, useQuery } from "@tanstack/vue-query";
+import { Dialog, Toast, VLoading } from "@halo-dev/components";
+import { utils, type PluginTab } from "@halo-dev/ui-shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useRouteQuery } from "@vueuse/router";
-import type { ComputedRef, Ref } from "vue";
-import { computed, markRaw, ref } from "vue";
+import type { Ref } from "vue";
+import { computed, defineAsyncComponent, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
-import DetailTab from "../components/tabs/Detail.vue";
-import SettingTab from "../components/tabs/Setting.vue";
+import { usePluginModuleStore } from "@/stores/plugin";
 
-interface usePluginLifeCycleReturn {
-  isStarted: ComputedRef<boolean | undefined>;
-  getStatusDotState: () => string;
-  getStatusMessage: () => string | undefined;
-  changeStatus: () => void;
-  changingStatus: Ref<boolean>;
-  uninstall: (deleteExtensions?: boolean) => void;
+export function isPluginStarting(
+  enabled: boolean | undefined,
+  phase: PluginStatusPhaseEnum | undefined
+) {
+  return Boolean(
+    enabled &&
+    phase !== PluginStatusPhaseEnum.Started &&
+    phase !== PluginStatusPhaseEnum.Failed
+  );
 }
 
-export function usePluginLifeCycle(
-  plugin?: Ref<Plugin | undefined>
-): usePluginLifeCycleReturn {
+export function getPluginStatusRefetchInterval(
+  enabled: boolean | undefined,
+  phase: PluginStatusPhaseEnum | undefined
+) {
+  return isPluginStarting(enabled, phase) ? 1000 : false;
+}
+
+export function getPluginListRefetchInterval(plugins?: Plugin[]) {
+  if (plugins?.some((plugin) => plugin.metadata.deletionTimestamp)) {
+    return 1000;
+  }
+
+  if (
+    plugins?.some((plugin) =>
+      isPluginStarting(plugin.spec.enabled, plugin.status?.phase)
+    )
+  ) {
+    return 3000;
+  }
+
+  return false;
+}
+
+export async function uninstallPlugin(name: string, deleteExtensions: boolean) {
+  const { data: plugin } = await coreApiClient.plugin.plugin.getPlugin({
+    name,
+  });
+
+  if (plugin.spec.enabled) {
+    await consoleApiClient.plugin.plugin.changePluginRunningState({
+      name,
+      pluginRunningStateRequest: {
+        enable: false,
+      },
+    });
+  }
+
+  await coreApiClient.plugin.plugin.deletePlugin({
+    name,
+  });
+
+  if (!deleteExtensions) {
+    return;
+  }
+
+  const { settingName, configMapName } = plugin.spec;
+
+  if (settingName) {
+    await coreApiClient.setting.deleteSetting(
+      {
+        name: settingName,
+      },
+      {
+        mute: true,
+      }
+    );
+  }
+
+  if (configMapName) {
+    await coreApiClient.configMap.deleteConfigMap(
+      {
+        name: configMapName,
+      },
+      {
+        mute: true,
+      }
+    );
+  }
+}
+
+export function usePluginLifeCycle(plugin?: Ref<Plugin | undefined>) {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
 
   const isStarted = computed(() => {
     return (
@@ -38,19 +106,19 @@ export function usePluginLifeCycle(
     );
   });
 
-  const getStatusDotState = () => {
+  const getStatusDotColor = () => {
     const { phase } = plugin?.value?.status || {};
     const { enabled } = plugin?.value?.spec || {};
 
     if (enabled && phase === PluginStatusPhaseEnum.Failed) {
-      return "error";
+      return "danger";
     }
 
     if (phase === PluginStatusPhaseEnum.Disabling) {
       return "warning";
     }
 
-    return "default";
+    return "neutral";
   };
 
   const getStatusMessage = () => {
@@ -100,7 +168,59 @@ export function usePluginLifeCycle(
     },
   });
 
-  const uninstall = (deleteExtensions?: boolean) => {
+  function reload() {
+    Dialog.warning({
+      title: t("core.plugin.operations.reload.title"),
+      description: t("core.plugin.operations.reload.description"),
+      confirmType: "danger",
+      onConfirm: async () => {
+        if (!plugin?.value) {
+          return;
+        }
+
+        await consoleApiClient.plugin.plugin.reloadPlugin({
+          name: plugin.value.metadata.name,
+        });
+
+        Toast.success(t("core.plugin.operations.reload.toast_success"));
+
+        await queryClient.invalidateQueries({
+          queryKey: ["plugins"],
+        });
+        await queryClient.invalidateQueries({
+          queryKey: ["plugin", plugin.value.metadata.name],
+        });
+      },
+    });
+  }
+
+  function resetPluginConfig() {
+    Dialog.warning({
+      title: t("core.plugin.operations.reset.title"),
+      description: t("core.plugin.operations.reset.description"),
+      confirmType: "danger",
+      onConfirm: async () => {
+        if (!plugin?.value) {
+          return;
+        }
+
+        await consoleApiClient.plugin.plugin.resetPluginConfig({
+          name: plugin.value.metadata.name,
+        });
+
+        await queryClient.invalidateQueries({
+          queryKey: ["core:plugin:configMap:data"],
+        });
+
+        Toast.success(t("core.plugin.operations.reset.toast_success"));
+      },
+    });
+  }
+
+  const uninstall = ({
+    deleteExtensions,
+    onSuccess,
+  }: { deleteExtensions?: boolean; onSuccess?: () => void } = {}) => {
     if (!plugin?.value) return;
 
     const { enabled } = plugin.value.spec;
@@ -122,66 +242,27 @@ export function usePluginLifeCycle(
           ? t("core.plugin.operations.uninstall_when_enabled.confirm_text")
           : t("core.common.buttons.uninstall")
       }`,
-      cancelText: t("core.common.buttons.cancel"),
       onConfirm: async () => {
         if (!plugin.value) return;
 
-        try {
-          await consoleApiClient.plugin.plugin.changePluginRunningState({
-            name: plugin.value.metadata.name,
-            pluginRunningStateRequest: {
-              enable: false,
-            },
-          });
+        await uninstallPlugin(plugin.value.metadata.name, !!deleteExtensions);
 
-          await coreApiClient.plugin.plugin.deletePlugin({
-            name: plugin.value.metadata.name,
-          });
+        Toast.success(t("core.common.toast.uninstall_success"));
 
-          // delete plugin setting and configMap
-          if (deleteExtensions) {
-            const { settingName, configMapName } = plugin.value.spec;
-
-            if (settingName) {
-              await coreApiClient.setting.deleteSetting(
-                {
-                  name: settingName,
-                },
-                {
-                  mute: true,
-                }
-              );
-            }
-
-            if (configMapName) {
-              await coreApiClient.configMap.deleteConfigMap(
-                {
-                  name: configMapName,
-                },
-                {
-                  mute: true,
-                }
-              );
-            }
-          }
-
-          Toast.success(t("core.common.toast.uninstall_success"));
-        } catch (e) {
-          console.error("Failed to uninstall plugin", e);
-        } finally {
-          window.location.reload();
-        }
+        onSuccess?.();
       },
     });
   };
 
   return {
     isStarted,
-    getStatusDotState,
+    getStatusDotColor,
     getStatusMessage,
     changeStatus,
     changingStatus,
+    reload,
     uninstall,
+    resetPluginConfig,
   };
 }
 
@@ -200,50 +281,48 @@ export function usePluginBatchOperations(names: Ref<string[]>) {
       description: t("core.common.dialog.descriptions.cannot_be_recovered"),
       confirmType: "danger",
       confirmText: t("core.common.buttons.uninstall"),
-      cancelText: t("core.common.buttons.cancel"),
       onConfirm: async () => {
-        try {
-          for (let i = 0; i < names.value.length; i++) {
-            await coreApiClient.plugin.plugin.deletePlugin({
-              name: names.value[i],
-            });
+        const namesToUninstall = [...names.value];
+        const failedNames: string[] = [];
 
-            if (deleteExtensions) {
-              const { data: plugin } =
-                await coreApiClient.plugin.plugin.getPlugin({
-                  name: names.value[i],
-                });
-
-              const { settingName, configMapName } = plugin.spec;
-
-              if (settingName) {
-                await coreApiClient.setting.deleteSetting(
-                  {
-                    name: settingName,
-                  },
-                  {
-                    mute: true,
-                  }
-                );
-              }
-
-              if (configMapName) {
-                await coreApiClient.configMap.deleteConfigMap(
-                  {
-                    name: configMapName,
-                  },
-                  {
-                    mute: true,
-                  }
-                );
-              }
-            }
+        for (const name of namesToUninstall) {
+          try {
+            await uninstallPlugin(name, deleteExtensions);
+          } catch (e) {
+            failedNames.push(name);
+            console.error(`Failed to uninstall plugin ${name}`, e);
           }
-
-          window.location.reload();
-        } catch (e) {
-          console.error("Failed to uninstall plugin in batch", e);
         }
+
+        const successCount = namesToUninstall.length - failedNames.length;
+        const failedCount = failedNames.length;
+
+        if (failedCount === 0) {
+          Toast.success(
+            t("core.plugin.operations.uninstall_in_batch.toast_success", {
+              total: successCount,
+            })
+          );
+        } else if (successCount === 0) {
+          Toast.error(
+            t("core.plugin.operations.uninstall_in_batch.toast_failure", {
+              total: failedCount,
+            })
+          );
+        } else {
+          Toast.warning(
+            t(
+              "core.plugin.operations.uninstall_in_batch.toast_partial_failure",
+              {
+                success: successCount,
+                failed: failedCount,
+              }
+            )
+          );
+        }
+
+        names.value.length = 0;
+        window.location.reload();
       },
     });
   }
@@ -253,8 +332,6 @@ export function usePluginBatchOperations(names: Ref<string[]>) {
       title: enabled
         ? t("core.plugin.operations.change_status_in_batch.activate_title")
         : t("core.plugin.operations.change_status_in_batch.inactivate_title"),
-      confirmText: t("core.common.buttons.confirm"),
-      cancelText: t("core.common.buttons.cancel"),
       onConfirm: async () => {
         try {
           for (let i = 0; i < names.value.length; i++) {
@@ -281,23 +358,25 @@ export function usePluginDetailTabs(
   pluginName: Ref<string | undefined>,
   recordsActiveTab: boolean
 ) {
-  const { currentUserHasPermission } = usePermission();
   const { t } = useI18n();
 
   const initialTabs = [
     {
       id: "detail",
       label: t("core.plugin.tabs.detail"),
-      component: markRaw(DetailTab),
+      component: defineAsyncComponent({
+        loader: () => import("../components/tabs/Detail.vue"),
+        loadingComponent: VLoading,
+      }),
     },
   ];
 
-  const tabs = ref<PluginTab[]>(initialTabs);
+  const tabs = shallowRef<PluginTab[]>(initialTabs);
   const activeTab = recordsActiveTab
     ? useRouteQuery<string>("tab", tabs.value[0].id)
     : ref(tabs.value[0].id);
 
-  const { data: plugin } = useQuery({
+  const { data: plugin, isLoading: pluginLoading } = useQuery({
     queryKey: ["plugin", pluginName],
     queryFn: async () => {
       const { data } = await coreApiClient.plugin.plugin.getPlugin({
@@ -308,11 +387,13 @@ export function usePluginDetailTabs(
     async onSuccess(data) {
       if (
         !data.spec.settingName ||
-        !currentUserHasPermission(["system:plugins:manage"])
+        !utils.permission.has(["system:plugins:manage"])
       ) {
         tabs.value = [...initialTabs, ...(await getTabsFromExtensions())];
       }
     },
+    refetchInterval: (data) =>
+      getPluginStatusRefetchInterval(data?.spec.enabled, data?.status?.phase),
   });
 
   const { data: setting } = useQuery({
@@ -327,7 +408,7 @@ export function usePluginDetailTabs(
       return (
         !!plugin.value &&
         !!plugin.value.spec.settingName &&
-        currentUserHasPermission(["system:plugins:manage"])
+        utils.permission.has(["system:plugins:manage"])
       );
     }),
     async onSuccess(data) {
@@ -340,7 +421,10 @@ export function usePluginDetailTabs(
             return {
               id: item.group,
               label: item.label || "",
-              component: markRaw(SettingTab),
+              component: defineAsyncComponent({
+                loader: () => import("../components/tabs/Setting.vue"),
+                loadingComponent: VLoading,
+              }),
             };
           }),
         ] as PluginTab[];
@@ -367,12 +451,13 @@ export function usePluginDetailTabs(
     const pluginTabs = await callbackFunction();
 
     return pluginTabs.filter((tab) => {
-      return currentUserHasPermission(tab.permissions);
+      return utils.permission.has(tab.permissions || []);
     });
   }
 
   return {
     plugin,
+    pluginLoading,
     setting,
     tabs,
     activeTab,

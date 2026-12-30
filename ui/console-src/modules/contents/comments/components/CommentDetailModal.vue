@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import HasPermission from "@/components/permission/HasPermission.vue";
-import { formatDatetime, relativeTimeTo } from "@/utils/date";
 import {
   consoleApiClient,
   coreApiClient,
@@ -16,12 +14,14 @@ import {
   VSpace,
   VTag,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
 import { useUserAgent } from "@uc/modules/profile/tabs/composables/use-user-agent";
 import { computed, ref, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { useContentProviderExtensionPoint } from "../composables/use-content-provider-extension-point";
 import { useSubjectRef } from "../composables/use-subject-ref";
+import CommentEditingModal from "./CommentEditingModal.vue";
 import CommentEditor from "./CommentEditor.vue";
 import OwnerButton from "./OwnerButton.vue";
 
@@ -52,6 +52,7 @@ const creationTime = computed(() => {
 
 const editorContent = ref("");
 const editorCharacterCount = ref(0);
+const hidden = ref(false);
 
 function onCommentEditorUpdate(value: {
   content: string;
@@ -85,6 +86,7 @@ async function handleApprove() {
         raw: editorContent.value,
         content: editorContent.value,
         allowNotification: true,
+        hidden: hidden.value,
         quoteReply: undefined,
       },
     });
@@ -101,6 +103,8 @@ const websiteOfAnonymous = computed(() => {
 });
 
 const { data: contentProvider } = useContentProviderExtensionPoint();
+
+const editingModalVisible = ref(false);
 </script>
 <template>
   <VModal
@@ -118,7 +122,7 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
           <div class="flex items-center gap-3">
             <OwnerButton
               v-if="comment.comment.spec.owner.kind === 'User'"
-              :owner="comment.comment.spec.owner"
+              :owner="comment.owner"
               @click="
                 $router.push({
                   name: 'UserDetail',
@@ -130,9 +134,12 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
               <li>{{ comment.comment.spec.owner.displayName }}</li>
               <li>{{ comment.comment.spec.owner.name }}</li>
               <li v-if="websiteOfAnonymous">
-                <a :href="websiteOfAnonymous" target="_blank">{{
-                  websiteOfAnonymous
-                }}</a>
+                <a
+                  :href="websiteOfAnonymous"
+                  target="_blank"
+                  class="rounded-xs"
+                  >{{ websiteOfAnonymous }}</a
+                >
               </li>
             </ul>
           </div>
@@ -150,8 +157,8 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
         <VDescriptionItem
           :label="$t('core.comment.detail_modal.fields.creation_time')"
         >
-          <span v-tooltip="formatDatetime(creationTime)">
-            {{ relativeTimeTo(creationTime) }}
+          <span v-tooltip="utils.date.format(creationTime)">
+            {{ utils.date.timeAgo(creationTime) }}
           </span>
         </VDescriptionItem>
         <VDescriptionItem
@@ -161,17 +168,18 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
             <RouterLink
               v-tooltip="`${subjectRefResult.label}`"
               :to="subjectRefResult.route || $route"
-              class="inline-block text-sm hover:text-gray-600"
+              class="hover:text-foreground-muted inline-block rounded-xs text-sm"
             >
               {{ subjectRefResult.title }}
             </RouterLink>
             <a
-              v-if="subjectRefResult.externalUrl"
-              :href="subjectRefResult.externalUrl"
+              v-if="comment.permalink || subjectRefResult.externalUrl"
+              :href="comment.permalink || subjectRefResult.externalUrl"
               target="_blank"
-              class="text-gray-600 hover:text-gray-900"
+              :aria-label="$t('core.common.buttons.open_in_new_window')"
+              class="text-foreground-muted hover:text-foreground rounded-sm"
             >
-              <IconExternalLinkLine class="h-3.5 w-3.5" />
+              <IconExternalLinkLine aria-hidden="true" class="h-3.5 w-3.5" />
             </a>
           </div>
         </VDescriptionItem>
@@ -187,6 +195,16 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
             :is="contentProvider?.component"
             :content="comment.comment.spec.content"
           />
+          <HasPermission :permissions="['system:comments:manage']">
+            <div
+              v-if="!comment.comment.metadata.deletionTimestamp"
+              class="mt-2"
+            >
+              <VButton size="sm" @click="editingModalVisible = true">
+                {{ $t("core.common.buttons.edit") }}
+              </VButton>
+            </div>
+          </HasPermission>
         </VDescriptionItem>
         <HasPermission :permissions="['system:comments:manage']">
           <VDescriptionItem
@@ -194,6 +212,13 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
             :label="$t('core.comment.detail_modal.fields.new_reply')"
           >
             <CommentEditor @update="onCommentEditorUpdate" />
+            <FormKit
+              v-model="hidden"
+              type="checkbox"
+              :label="$t('core.comment.reply_modal.fields.private.label')"
+              :help="$t('core.comment.reply_modal.fields.private.help')"
+              outer-class="mt-3"
+            />
           </VDescriptionItem>
         </HasPermission>
       </VDescription>
@@ -203,7 +228,7 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
         <HasPermission :permissions="['system:comments:manage']">
           <VButton
             v-if="!comment.comment.spec.approved"
-            type="secondary"
+            color="primary"
             @click="handleApprove"
           >
             {{
@@ -219,9 +244,17 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
       </VSpace>
     </template>
   </VModal>
+
+  <CommentEditingModal
+    v-if="editingModalVisible"
+    :target="comment.comment"
+    @close="editingModalVisible = false"
+  />
 </template>
 
 <style scoped>
+@reference "../../../../../src/styles/tailwind.css";
+
 :deep(.description-item__content) {
   @apply lg:col-span-5;
 }

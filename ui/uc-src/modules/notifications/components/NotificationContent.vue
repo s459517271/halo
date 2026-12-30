@@ -1,14 +1,15 @@
 <script lang="ts" setup>
 import type { Notification } from "@halo-dev/api-client";
-import { OverlayScrollbarsComponent } from "overlayscrollbars-vue";
+import { VScrollArea } from "@halo-dev/components";
 import sanitize from "sanitize-html";
 import { computed } from "vue";
 
 const props = withDefaults(
   defineProps<{
     notification?: Notification;
+    scrollable?: boolean;
   }>(),
-  { notification: undefined }
+  { notification: undefined, scrollable: true }
 );
 
 const content = computed(() => {
@@ -17,22 +18,15 @@ const content = computed(() => {
 </script>
 
 <template>
-  <OverlayScrollbarsComponent
-    element="div"
-    :options="{ scrollbars: { autoHide: 'scroll' } }"
-    class="h-full w-full"
-    defer
-  >
-    <div class="markdown-body h-full w-full p-2 text-sm" v-html="content"></div>
-  </OverlayScrollbarsComponent>
+  <VScrollArea v-if="scrollable" class="h-full w-full">
+    <div
+      class="halo-content halo-content-sm h-full w-full p-2"
+      v-html="content"
+    ></div>
+  </VScrollArea>
+  <div
+    v-else
+    class="halo-content halo-content-sm w-full"
+    v-html="content"
+  ></div>
 </template>
-
-<style scoped lang="scss">
-.markdown-body :deep(ul) {
-  list-style: disc !important;
-}
-
-.markdown-body :deep(ol) {
-  list-style: decimal !important;
-}
-</style>

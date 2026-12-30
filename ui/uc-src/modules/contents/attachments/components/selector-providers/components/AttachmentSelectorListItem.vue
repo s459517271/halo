@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import { formatDatetime } from "@/utils/date";
 import type { Attachment } from "@halo-dev/api-client";
 import {
   VEntity,
@@ -7,6 +6,7 @@ import {
   VSpace,
   VStatusDot,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import prettyBytes from "pretty-bytes";
 import { toRefs } from "vue";
 
@@ -34,7 +34,9 @@ const emit = defineEmits<{
     <template #start>
       <VEntityField>
         <template #description>
-          <div class="h-10 w-10 rounded border bg-white p-1 hover:shadow-sm">
+          <div
+            class="bg-surface rounded-base h-10 w-10 border p-1 hover:shadow-xs"
+          >
             <AttachmentFileTypeIcon
               :display-ext="false"
               :file-name="attachment.spec.displayName"
@@ -50,10 +52,10 @@ const emit = defineEmits<{
       >
         <template #description>
           <VSpace>
-            <span class="text-xs text-gray-500">
+            <span class="text-foreground-muted text-xs">
               {{ attachment.spec.mediaType }}
             </span>
-            <span class="text-xs text-gray-500">
+            <span class="text-foreground-muted text-xs">
               {{ prettyBytes(attachment.spec.size || 0) }}
             </span>
           </VSpace>
@@ -65,16 +67,16 @@ const emit = defineEmits<{
       <VEntityField v-if="attachment.metadata.deletionTimestamp">
         <template #description>
           <VStatusDot
-            v-tooltip="$t('core.common.status.deleting')"
-            state="warning"
+            :label="$t('core.common.status.deleting')"
+            color="warning"
             animate
           />
         </template>
       </VEntityField>
       <VEntityField>
         <template #description>
-          <span class="truncate text-xs tabular-nums text-gray-500">
-            {{ formatDatetime(attachment.metadata.creationTimestamp) }}
+          <span class="text-foreground-muted truncate text-xs tabular-nums">
+            {{ utils.date.format(attachment.metadata.creationTimestamp) }}
           </span>
         </template>
       </VEntityField>

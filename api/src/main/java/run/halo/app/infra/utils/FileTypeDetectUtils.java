@@ -3,14 +3,16 @@ package run.halo.app.infra.utils;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 import lombok.experimental.UtilityClass;
 import org.apache.tika.detect.DefaultDetector;
 import org.apache.tika.detect.Detector;
+import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.mime.MimeTypeException;
 import org.apache.tika.mime.MimeTypes;
-import org.springframework.lang.NonNull;
+import org.apache.tika.parser.ParseContext;
 import org.springframework.util.Assert;
 
 @UtilityClass
@@ -19,9 +21,9 @@ public class FileTypeDetectUtils {
     private static final Detector detector = new DefaultDetector();
 
     /**
-     * <p>Detects the media type of the given document.</p>
-     * <p>The type detection is based on the content of the given document stream and the name of
-     * the document.</p>
+     * Detects the media type of the given document.
+     *
+     * <p>The type detection is based on the content of the given document stream and the name of the document.
      *
      * @param inputStream the document stream must not be null
      * @throws IOException if the stream can not be read
@@ -42,12 +44,16 @@ public class FileTypeDetectUtils {
         return doDetectMimeType(inputStream, new Metadata());
     }
 
-    private static String doDetectMimeType(InputStream inputStream, Metadata metadata)
-        throws IOException {
+    private static String doDetectMimeType(InputStream inputStream, Metadata metadata) throws IOException {
         Assert.notNull(inputStream, "The inputStream must not be null");
-        try (var stream = (!inputStream.markSupported()
-            ? new BufferedInputStream(inputStream) : inputStream)) {
-            return detector.detect(stream, metadata).toString();
+        try (var stream = (!inputStream.markSupported() ? new BufferedInputStream(inputStream) : inputStream)) {
+            stream.mark(MimeTypes.getDefaultMimeTypes().getMinLength());
+            try {
+                return detector.detect(TikaInputStream.get(stream), metadata, new ParseContext())
+                        .toString();
+            } finally {
+                stream.reset();
+            }
         }
     }
 
@@ -56,11 +62,16 @@ public class FileTypeDetectUtils {
         return mimeTypes.forName(mimeType).getExtension();
     }
 
+    public static List<String> detectFileExtensions(String mimeType) throws MimeTypeException {
+        MimeTypes mimeTypes = MimeTypes.getDefaultMimeTypes();
+        return mimeTypes.forName(mimeType).getExtensions();
+    }
+
     /**
-     * <p>Get file extension from file name.</p>
-     * <p>The obtained file extension is in lowercase and includes the dot, such as ".jpg".</p>
+     * Get file extension from file name.
+     *
+     * <p>The obtained file extension is in lowercase and includes the dot, such as ".jpg".
      */
-    @NonNull
     public static String getFileExtension(String fileName) {
         Assert.notNull(fileName, "The fileName must not be null");
         int lastDot = fileName.lastIndexOf(".");
@@ -71,14 +82,12 @@ public class FileTypeDetectUtils {
     }
 
     /**
-     * <p>Recommend to use this method to verify whether the file extension matches the file type
-     * after matching the file type to avoid XSS attacks such as bypassing detection by polyglot
-     * file.</p>
+     * Recommend to use this method to verify whether the file extension matches the file type after matching the file
+     * type to avoid XSS attacks such as bypassing detection by polyglot file.
      *
      * @param mimeType file mime type,such as "image/png"
      * @param fileName file name,such as "test.png"
-     * @see
-     * <a href="https://github.com/halo-dev/halo/security/advisories/GHSA-99mc-ch53-pqh9">CVE Stored XSS</a>
+     * @see <a href="https://github.com/halo-dev/halo/security/advisories/GHSA-99mc-ch53-pqh9">CVE Stored XSS</a>
      * @see <a href="https://github.com/halo-dev/halo/pull/7149">gh-7149</a>
      */
     public boolean isValidExtensionForMime(String mimeType, String fileName) {
@@ -86,8 +95,8 @@ public class FileTypeDetectUtils {
         Assert.notNull(fileName, "The fileName must not be null");
         String fileExtension = getFileExtension(fileName);
         try {
-            String detectedExtByMime = detectFileExtension(mimeType);
-            return detectedExtByMime.equalsIgnoreCase(fileExtension);
+            List<String> detectedExtByMime = detectFileExtensions(mimeType);
+            return detectedExtByMime.stream().anyMatch(ext -> ext.equalsIgnoreCase(fileExtension));
         } catch (MimeTypeException e) {
             return false;
         }

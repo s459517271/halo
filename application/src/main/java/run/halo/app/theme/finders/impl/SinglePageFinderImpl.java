@@ -12,7 +12,7 @@ import run.halo.app.core.extension.content.SinglePage;
 import run.halo.app.extension.ListOptions;
 import run.halo.app.extension.ListResult;
 import run.halo.app.extension.PageRequestImpl;
-import run.halo.app.extension.ReactiveExtensionClient;
+import run.halo.app.extension.ReactivePresentationExtensionClient;
 import run.halo.app.infra.AnonymousUserConst;
 import run.halo.app.theme.finders.Finder;
 import run.halo.app.theme.finders.SinglePageConversionService;
@@ -31,15 +31,15 @@ import run.halo.app.theme.finders.vo.SinglePageVo;
 @AllArgsConstructor
 public class SinglePageFinderImpl implements SinglePageFinder {
 
-    private final ReactiveExtensionClient client;
+    private final ReactivePresentationExtensionClient client;
 
     private final SinglePageConversionService singlePagePublicQueryService;
 
     @Override
     public Mono<SinglePageVo> getByName(String pageName) {
         return client.get(SinglePage.class, pageName)
-            .filterWhen(page -> queryPredicate().map(predicate -> predicate.test(page)))
-            .flatMap(singlePagePublicQueryService::convertToVo);
+                .filterWhen(page -> queryPredicate().map(predicate -> predicate.test(page)))
+                .flatMap(singlePagePublicQueryService::convertToVo);
     }
 
     @Override
@@ -49,29 +49,24 @@ public class SinglePageFinderImpl implements SinglePageFinder {
 
     @Override
     public Mono<ListResult<ListedSinglePageVo>> list(Integer page, Integer size) {
-        return singlePagePublicQueryService.listBy(
-            new ListOptions(),
-            PageRequestImpl.of(page, size)
-        );
+        return singlePagePublicQueryService.listBy(new ListOptions(), PageRequestImpl.of(page, size));
     }
 
     Mono<Predicate<SinglePage>> queryPredicate() {
-        Predicate<SinglePage> predicate = page -> page.isPublished()
-            && Objects.equals(false, page.getSpec().getDeleted());
+        Predicate<SinglePage> predicate = page ->
+                page.isPublished() && Objects.equals(false, page.getSpec().getDeleted());
         Predicate<SinglePage> visiblePredicate =
-            page -> Post.VisibleEnum.PUBLIC.equals(page.getSpec().getVisible());
+                page -> Post.VisibleEnum.PUBLIC.equals(page.getSpec().getVisible());
         return currentUserName()
-            .map(username -> predicate.and(
-                visiblePredicate.or(page -> username.equals(page.getSpec().getOwner())))
-            )
-            .defaultIfEmpty(predicate.and(visiblePredicate));
+                .map(username -> predicate.and(visiblePredicate.or(
+                        page -> username.equals(page.getSpec().getOwner()))))
+                .defaultIfEmpty(predicate.and(visiblePredicate));
     }
 
     Mono<String> currentUserName() {
         return ReactiveSecurityContextHolder.getContext()
-            .map(SecurityContext::getAuthentication)
-            .map(Principal::getName)
-            .filter(name -> !AnonymousUserConst.isAnonymousUser(name));
+                .map(SecurityContext::getAuthentication)
+                .map(Principal::getName)
+                .filter(name -> !AnonymousUserConst.isAnonymousUser(name));
     }
-
 }

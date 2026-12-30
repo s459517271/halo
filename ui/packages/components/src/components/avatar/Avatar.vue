@@ -1,61 +1,39 @@
 <script lang="ts" setup>
-import { computed, inject, onMounted, ref, watch } from "vue";
+import { AvatarFallback, AvatarImage, AvatarRoot } from "reka-ui";
+import { computed, inject, ref, watch } from "vue";
 import { IconErrorWarning } from "../../icons/icons";
-import { AvatarGroupContextInjectionKey, type AvatarProps } from "./interface";
+import { AvatarGroupContextInjectionKey, type AvatarProps } from "./types";
+
+type AvatarLoadingStatus = "idle" | "loading" | "loaded" | "error";
 
 const props = withDefaults(defineProps<AvatarProps>(), {
-  size: "md",
-  circle: false,
+  size: undefined,
+  circle: undefined,
+  width: undefined,
+  height: undefined,
 });
 
 const groupProps = inject(AvatarGroupContextInjectionKey, undefined);
 
-const size = computed(() => groupProps?.size || props.size);
-const circle = computed(() => groupProps?.circle || props.circle);
-const width = computed(() => groupProps?.width || props.width);
-const height = computed(() => groupProps?.height || props.height);
+const size = computed(() => props.size ?? groupProps?.size ?? "md");
+const circle = computed(() => props.circle ?? groupProps?.circle ?? false);
+const width = computed(() => props.width ?? groupProps?.width);
+const height = computed(() => props.height ?? groupProps?.height);
 
-const isLoading = ref(false);
-const error = ref(false);
-let init = true;
+// Reka keeps the last loading status after AvatarImage unmounts. Keying the root
+// by src presence resets it so clearing src brings the fallback back.
+const loadingStatus = ref<AvatarLoadingStatus>(props.src ? "loading" : "error");
 
-const loadImage = async (isInit: boolean) => {
-  if (!props.src) {
-    error.value = true;
-    return;
+watch(
+  () => props.src,
+  (src) => {
+    loadingStatus.value = src ? "loading" : "error";
   }
+);
 
-  isLoading.value = true;
-  try {
-    if (!props.src) {
-      error.value = true;
-      return Promise.reject();
-    }
-    if (!isInit) {
-      error.value = false;
-    }
-    const image = new Image();
-    image.src = props.src;
-    return new Promise((resolve, reject) => {
-      image.onload = () => resolve(image);
-      image.onerror = (err) => {
-        error.value = true;
-        reject(err);
-      };
-    });
-  } catch (_) {
-    error.value = true;
-  } finally {
-    isLoading.value = false;
-  }
+const handleLoadingStatusChange = (status: AvatarLoadingStatus) => {
+  loadingStatus.value = status;
 };
-
-watch([() => props.alt, () => props.src], async () => loadImage(init));
-
-onMounted(async () => {
-  loadImage(init);
-  init = false;
-});
 
 const classes = computed(() => {
   const result = [`avatar-${circle.value ? "circle" : "square"}`];
@@ -92,10 +70,22 @@ const placeholderText = computed(() => {
 </script>
 
 <template>
-  <div class="avatar-wrapper" :class="classes" :style="styles">
-    <div v-if="isLoading || error" class="avatar-fallback">
+  <AvatarRoot
+    :key="src ? 'with-image' : 'without-image'"
+    as="div"
+    class="avatar-wrapper"
+    :class="classes"
+    :style="styles"
+  >
+    <AvatarImage
+      v-if="src"
+      :src="src"
+      :alt="alt"
+      @loading-status-change="handleLoadingStatusChange"
+    />
+    <AvatarFallback as="div" class="avatar-fallback">
       <svg
-        v-if="isLoading"
+        v-if="loadingStatus === 'idle' || loadingStatus === 'loading'"
         class="avatar-loading"
         fill="none"
         viewBox="0 0 24 24"
@@ -119,14 +109,15 @@ const placeholderText = computed(() => {
         {{ placeholderText }}
       </span>
       <IconErrorWarning v-else class="avatar-error" />
-    </div>
-    <img v-else :src="src" :alt="alt" />
-  </div>
+    </AvatarFallback>
+  </AvatarRoot>
 </template>
 
-<style lang="scss">
+<style>
+@reference "../../styles/tailwind.css";
+
 .avatar-wrapper {
-  @apply inline-flex items-center justify-center overflow-hidden bg-gray-100;
+  @apply bg-surface-muted inline-flex items-center justify-center overflow-hidden;
 
   img {
     @apply h-full w-full object-cover;
@@ -141,11 +132,11 @@ const placeholderText = computed(() => {
   }
 
   .avatar-placeholder {
-    @apply text-sm font-medium text-gray-800;
+    @apply text-foreground text-sm font-medium;
   }
 
   .avatar-error {
-    @apply h-5 w-5 text-red-500;
+    @apply text-danger h-5 w-5;
   }
 
   &.avatar-circle {
@@ -157,7 +148,8 @@ const placeholderText = computed(() => {
   }
 
   &.avatar-xs {
-    @apply h-6 w-6;
+    width: var(--ui-control-height-xs);
+    height: var(--ui-control-height-xs);
 
     .avatar-placeholder {
       @apply text-xs;
@@ -165,7 +157,8 @@ const placeholderText = computed(() => {
   }
 
   &.avatar-sm {
-    @apply h-8 w-8;
+    width: var(--ui-control-height-sm);
+    height: var(--ui-control-height-sm);
 
     .avatar-placeholder {
       @apply text-xs;
@@ -173,11 +166,30 @@ const placeholderText = computed(() => {
   }
 
   &.avatar-md {
-    @apply h-10 w-10;
+    width: var(--ui-control-height-md);
+    height: var(--ui-control-height-md);
+
+    .avatar-placeholder {
+      @apply text-sm;
+    }
   }
 
   &.avatar-lg {
-    @apply h-12 w-12;
+    width: var(--ui-control-height-lg);
+    height: var(--ui-control-height-lg);
+
+    .avatar-placeholder {
+      @apply text-base;
+    }
+  }
+
+  &.avatar-xl {
+    width: var(--ui-control-height-xl);
+    height: var(--ui-control-height-xl);
+
+    .avatar-placeholder {
+      @apply text-lg;
+    }
   }
 }
 </style>

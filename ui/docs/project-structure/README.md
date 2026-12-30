@@ -23,6 +23,7 @@
 ├── packages                            # 公共库，会在 Halo 发布版本的时候发布到 npmjs.com
 │   ├── api-client                      # 根据 OpenAPI 生成的 API 客户端
 │   ├── components                      # 基础组件库
+│   ├── design-tokens                   # 设计变量与 Tailwind / UnoCSS 接入
 │   └── shared                          # 共享库，主要提供给插件使用
 ├── src                                 # Console 和 User Center 共享的源码
 │   ├── assets
@@ -40,22 +41,59 @@
 │   ├── App.vue
 │   └── main.ts
 ├── env.d.ts
-├── index.html
+├── console.html
 ├── package.json
 ├── pnpm-lock.yaml
 ├── pnpm-workspace.yaml
 ├── postcss.config.js
 ├── prettier.config.js
-├── tailwind.config.js
 ├── tsconfig.app.json
 ├── tsconfig.json
 ├── tsconfig.node.json
 ├── tsconfig.vitest.json
-├── vite.config.ts                      # Console 的 Vite 配置，使用 `--config` 指定
-├── vite.uc.config.ts                   # User Center 的 Vite 配置，使用 `--config` 指定
-└── vitest.config.ts
+├── uc.html
+└── vite.config.ts                      # Console 和 User Center 共用的 Vite 配置
 ```
 
-可以注意到 Console 和 User Center 仅仅只是使用了目录和 Vite 配置进行区分，本质上还是同一个项目，启动 Dev Server 的时候会同时启动两个 Vite 服务，路径分别为 `/console` 和 `/uc`。
+TailwindCSS 4 的变量清单位于 `packages/design-tokens/src/tokens.json`，主题值位于 `application/src/main/resources/extensions/uitheme-*.yaml`，构建时生成 `packages/design-tokens/src/themes/generated.css`；Tailwind 映射位于 `src/tailwind.css`，各样式入口按宿主或插件场景通过 `@import` 引入。命名、分层和插件接入方式见 [设计 Token](../design-tokens/README.md)。
 
-同时，在构建时，会将 Console 和 User Center 两部分分别构建为两个独立的项目，构建后的文件会分别放在后端的 `application/src/main/resources/console` 和 `application/src/main/resources/uc` 目录下，最终通过 Halo 本身进行托管。
+可以注意到 Console 和 User Center 仅仅只是使用源码目录和多页面入口进行区分，本质上还是同一个项目。
+
+## 开发与诊断构建
+
+UI 不再启动独立的 Vite Dev Server，Console 和 User Center 统一由后端单端口提供。日常开发直接重新构建 UI：
+
+```bash
+./gradlew :application:bootRun -PuiDev --args="--spring.profiles.active=dev"
+```
+
+`-PuiDev` 会执行 `vp build --mode development`，将产物输出到 `ui/build/dist-dev/ui` 并复制到后端资源目录。该构建：
+
+- 使用 Vue、Vue Router 和 Pinia 的 development runtime；
+- 生成 source map 且不压缩，便于排查运行时警告；
+- 不提供 HMR，修改源码后需要重新构建或重启。
+
+需要单独构建诊断产物时：
+
+```bash
+pnpm -C ui build:dev
+```
+
+生产构建仍使用 `pnpm -C ui build`，产物为 `build/dist/ui`。开发 profile 不再配置 UI 代理。
+
+## 构建产物
+
+构建时，Console 和 User Center 会通过多页面模式生成到同一个产物目录：
+
+```bash
+build/dist/ui
+├── console.html
+├── uc.html
+└── ui-assets/
+```
+
+随后后端构建过程会将这些文件复制到应用资源目录，生产环境中的访问方式为：
+
+- `/console/**` 返回 `ui/console.html`
+- `/uc/**` 返回 `ui/uc.html`
+- `/ui-assets/**` 提供前端静态资源

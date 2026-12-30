@@ -37,7 +37,7 @@ const creationModal = ref(false);
 </script>
 <template>
   <div v-if="pats?.length" class="my-5 flex justify-end">
-    <VButton type="secondary" @click="creationModal = true">
+    <VButton color="primary" @click="creationModal = true">
       <template #icon>
         <IconAddCircle />
       </template>
@@ -54,14 +54,14 @@ const creationModal = ref(false);
     >
       <template #actions>
         <VSpace>
-          <VButton @click="refetch">
-            {{ $t("core.common.buttons.refresh") }}
-          </VButton>
-          <VButton type="secondary" @click="creationModal = true">
+          <VButton color="primary" @click="creationModal = true">
             <template #icon>
               <IconAddCircle />
             </template>
             {{ $t("core.common.buttons.new") }}
+          </VButton>
+          <VButton @click="refetch()">
+            {{ $t("core.common.buttons.refresh") }}
           </VButton>
         </VSpace>
       </template>
@@ -69,7 +69,7 @@ const creationModal = ref(false);
   </Transition>
 
   <Transition v-else appear name="fade">
-    <div class="overflow-hidden rounded-base border">
+    <div class="rounded-base overflow-hidden border">
       <VEntityContainer>
         <PersonalAccessTokenListItem
           v-for="token in pats"

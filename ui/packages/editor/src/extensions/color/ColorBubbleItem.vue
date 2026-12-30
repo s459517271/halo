@@ -1,24 +1,18 @@
 <script lang="ts" setup>
-import { BubbleItem } from "@/components";
+import { BubbleButton } from "@/components";
 import ColorPickerDropdown from "@/components/common/ColorPickerDropdown.vue";
 import { i18n } from "@/locales";
-import type { Editor } from "@/tiptap/vue-3";
-import type { Component } from "vue";
+import type { BubbleItemComponentProps } from "@/types";
 
-const props = defineProps<{
-  editor: Editor;
-  isActive: ({ editor }: { editor: Editor }) => boolean;
-  visible?: ({ editor }: { editor: Editor }) => boolean;
-  icon?: Component;
-  title?: string;
-  action?: ({ editor }: { editor: Editor }) => void;
-}>();
+const props = defineProps<BubbleItemComponentProps>();
 
 function handleSetColor(color?: string) {
   if (!color) {
     return;
   }
-  props.editor?.chain().focus().setColor(color).run();
+  // Applying a color must not refocus the editor: the picker stays open while
+  // the user drags, and stealing focus moves the caret and the floating panels.
+  props.editor?.chain().setColor(color).run();
 }
 
 function handleUnsetColor() {
@@ -28,20 +22,29 @@ function handleUnsetColor() {
 
 <template>
   <ColorPickerDropdown @update:model-value="handleSetColor">
-    <BubbleItem v-bind="props" :editor="editor" />
+    <BubbleButton
+      v-if="!visible || visible({ editor })"
+      :title="i18n.global.t('editor.common.color')"
+      :is-active="isActive?.({ editor })"
+    >
+      <template #icon>
+        <component :is="icon" :style="iconStyle" />
+      </template>
+    </BubbleButton>
     <template #prefix>
       <div class="p-1">
-        <div
-          class="flex cursor-pointer items-center gap-2 rounded p-1 hover:bg-gray-100"
+        <button
+          class="hover:bg-surface-hover focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 focus-visible:ring-2 focus-visible:outline-hidden"
+          type="button"
           @click="handleUnsetColor"
         >
           <div
-            class="h-5 w-5 cursor-pointer rounded-sm bg-black ring-gray-300 ring-offset-1 hover:ring-1"
+            class="ring-offset-surface ring-border size-5 cursor-pointer rounded-xs bg-black ring-offset-1 hover:ring-1"
           ></div>
-          <span class="text-xs text-gray-600">
+          <span class="text-foreground-secondary text-xs">
             {{ i18n.global.t("editor.common.button.restore_default") }}
           </span>
-        </div>
+        </button>
       </div>
     </template>
   </ColorPickerDropdown>

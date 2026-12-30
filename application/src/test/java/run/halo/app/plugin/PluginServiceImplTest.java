@@ -20,6 +20,8 @@ import com.github.zafarkhaja.semver.Version;
 import com.google.common.hash.Hashing;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -32,13 +34,16 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -46,8 +51,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.pf4j.PluginDescriptor;
 import org.pf4j.PluginWrapper;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.util.FileSystemUtils;
+import org.springframework.util.ResourceUtils;
 import org.springframework.web.server.ServerWebInputException;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import reactor.test.publisher.PublisherProbe;
@@ -55,6 +63,7 @@ import run.halo.app.core.extension.Plugin;
 import run.halo.app.extension.Metadata;
 import run.halo.app.extension.ReactiveExtensionClient;
 import run.halo.app.infra.SystemVersionSupplier;
+import run.halo.app.infra.exception.DuplicateNameException;
 import run.halo.app.infra.exception.PluginAlreadyExistsException;
 import run.halo.app.infra.utils.FileUtils;
 
@@ -88,8 +97,8 @@ class PluginServiceImplTest {
         @BeforeEach
         void setUp() throws URISyntaxException, IOException {
             fakePluginPath = tempDirectory.resolve("plugin-0.0.2.jar");
-            var fakePluingUri = requireNonNull(
-                getClass().getClassLoader().getResource("plugin/plugin-0.0.2")).toURI();
+            var fakePluingUri = requireNonNull(getClass().getClassLoader().getResource("plugin/plugin-0.0.2"))
+                    .toURI();
             FileUtils.jar(Paths.get(fakePluingUri), tempDirectory.resolve("plugin-0.0.2.jar"));
 
             lenient().when(systemVersionSupplier.get()).thenReturn(Version.parse("0.0.0"));
@@ -101,8 +110,8 @@ class PluginServiceImplTest {
             when(client.fetch(Plugin.class, "fake-plugin")).thenReturn(Mono.just(existingPlugin));
             var plugin = pluginService.install(fakePluginPath);
             StepVerifier.create(plugin)
-                .expectError(PluginAlreadyExistsException.class)
-                .verify();
+                    .expectError(PluginAlreadyExistsException.class)
+                    .verify();
 
             verify(client).fetch(Plugin.class, "fake-plugin");
             verify(systemVersionSupplier).get();
@@ -115,9 +124,7 @@ class PluginServiceImplTest {
             var createdPlugin = mock(Plugin.class);
             when(client.create(isA(Plugin.class))).thenReturn(Mono.just(createdPlugin));
             var plugin = pluginService.install(fakePluginPath);
-            StepVerifier.create(plugin)
-                .expectNext(createdPlugin)
-                .verifyComplete();
+            StepVerifier.create(plugin).expectNext(createdPlugin).verifyComplete();
 
             verify(client).fetch(Plugin.class, "fake-plugin");
             verify(systemVersionSupplier).get();
@@ -128,8 +135,8 @@ class PluginServiceImplTest {
         void upgradeWhenPluginNameMismatch() {
             var plugin = pluginService.upgrade("non-fake-plugin", fakePluginPath);
             StepVerifier.create(plugin)
-                .expectError(ServerWebInputException.class)
-                .verify();
+                    .expectError(ServerWebInputException.class)
+                    .verify();
 
             verify(client, never()).fetch(Plugin.class, "fake-plugin");
         }
@@ -139,8 +146,8 @@ class PluginServiceImplTest {
             when(client.fetch(Plugin.class, "fake-plugin")).thenReturn(Mono.empty());
             var plugin = pluginService.upgrade("fake-plugin", fakePluginPath);
             StepVerifier.create(plugin)
-                .expectError(ServerWebInputException.class)
-                .verify();
+                    .expectError(ServerWebInputException.class)
+                    .verify();
 
             verify(client).fetch(Plugin.class, "fake-plugin");
         }
@@ -155,44 +162,44 @@ class PluginServiceImplTest {
             });
 
             when(client.fetch(Plugin.class, "fake-plugin"))
-                .thenReturn(Mono.just(oldFakePlugin))
-                .thenReturn(Mono.just(oldFakePlugin))
-                .thenReturn(Mono.empty());
+                    .thenReturn(Mono.just(oldFakePlugin))
+                    .thenReturn(Mono.just(oldFakePlugin))
+                    .thenReturn(Mono.empty());
 
             when(client.update(oldFakePlugin)).thenReturn(Mono.just(oldFakePlugin));
 
             var plugin = pluginService.upgrade("fake-plugin", fakePluginPath);
 
-            StepVerifier.create(plugin)
-                .expectNext(oldFakePlugin)
-                .verifyComplete();
+            StepVerifier.create(plugin).expectNext(oldFakePlugin).verifyComplete();
 
             verify(client).fetch(Plugin.class, "fake-plugin");
             verify(client).update(oldFakePlugin);
             assertTrue(oldFakePlugin.getSpec().getEnabled());
             assertEquals("0.0.2", oldFakePlugin.getSpec().getVersion());
             assertEquals(
-                tempDirectory.resolve("plugins").resolve("fake-plugin-0.0.2.jar").toString(),
-                oldFakePlugin.getMetadata().getAnnotations().get(PluginConst.PLUGIN_PATH));
+                    tempDirectory
+                            .resolve("plugins")
+                            .resolve("fake-plugin-0.0.2.jar")
+                            .toString(),
+                    oldFakePlugin.getMetadata().getAnnotations().get(PluginConst.PLUGIN_PATH));
         }
 
         @Test
         void shouldNotReloadIfLoadLocationIsNotReady() {
             var pluginName = "test-plugin";
 
-            var testPlugin = createPlugin(pluginName, plugin -> {
-            });
+            var testPlugin = createPlugin(pluginName, plugin -> {});
 
             when(client.get(Plugin.class, pluginName)).thenReturn(Mono.just(testPlugin));
 
-            pluginService.reload(pluginName)
-                .as(StepVerifier::create)
-                .consumeErrorWith(t -> {
-                    assertInstanceOf(IllegalStateException.class, t);
-                    assertEquals("Load location of plugin has not been populated.",
-                        t.getMessage());
-                })
-                .verify();
+            pluginService
+                    .reload(pluginName)
+                    .as(StepVerifier::create)
+                    .consumeErrorWith(t -> {
+                        assertInstanceOf(IllegalStateException.class, t);
+                        assertEquals("Load location of plugin has not been populated.", t.getMessage());
+                    })
+                    .verify();
 
             verify(client).get(Plugin.class, pluginName);
         }
@@ -208,17 +215,18 @@ class PluginServiceImplTest {
             when(client.get(Plugin.class, pluginName)).thenReturn(Mono.just(testPlugin));
             when(client.update(testPlugin)).thenReturn(Mono.just(testPlugin));
 
-            pluginService.reload(pluginName)
-                .as(StepVerifier::create)
-                .expectNext(testPlugin)
-                .verifyComplete();
+            pluginService
+                    .reload(pluginName)
+                    .as(StepVerifier::create)
+                    .expectNext(testPlugin)
+                    .verifyComplete();
 
-            assertEquals(fakePluginPath.toString(),
-                testPlugin.getMetadata().getAnnotations().get(PluginConst.PLUGIN_PATH));
+            assertEquals(
+                    fakePluginPath.toString(),
+                    testPlugin.getMetadata().getAnnotations().get(PluginConst.PLUGIN_PATH));
             verify(client).get(Plugin.class, pluginName);
             verify(client).update(testPlugin);
         }
-
     }
 
     @Test
@@ -226,7 +234,7 @@ class PluginServiceImplTest {
         var plugin1 = mock(PluginWrapper.class);
         var plugin2 = mock(PluginWrapper.class);
         var plugin3 = mock(PluginWrapper.class);
-        when(pluginManager.getStartedPlugins()).thenReturn(List.of(plugin1, plugin2, plugin3));
+        when(pluginManager.startedPlugins()).thenReturn(List.of(plugin1, plugin2, plugin3));
 
         var descriptor1 = mock(PluginDescriptor.class);
         var descriptor2 = mock(PluginDescriptor.class);
@@ -247,10 +255,11 @@ class PluginServiceImplTest {
         var result = Hashing.sha256().hashUnencodedChars(str).toString();
         assertThat(result.length()).isEqualTo(64);
 
-        pluginService.generateBundleVersion()
-            .as(StepVerifier::create)
-            .consumeNextWith(version -> assertThat(version).isEqualTo(result))
-            .verifyComplete();
+        pluginService
+                .generateBundleVersion()
+                .as(StepVerifier::create)
+                .consumeNextWith(version -> assertThat(version).isEqualTo(result))
+                .verifyComplete();
 
         var plugin4 = mock(PluginWrapper.class);
         var descriptor4 = mock(PluginDescriptor.class);
@@ -259,11 +268,12 @@ class PluginServiceImplTest {
         when(descriptor4.getVersion()).thenReturn("3.0.0");
         var str2 = "fake-1:1.0.0fake-2:2.0.0fake-4:3.0.0";
         var result2 = Hashing.sha256().hashUnencodedChars(str2).toString();
-        when(pluginManager.getStartedPlugins()).thenReturn(List.of(plugin1, plugin2, plugin4));
-        pluginService.generateBundleVersion()
-            .as(StepVerifier::create)
-            .consumeNextWith(version -> assertThat(version).isEqualTo(result2))
-            .verifyComplete();
+        when(pluginManager.startedPlugins()).thenReturn(List.of(plugin1, plugin2, plugin4));
+        pluginService
+                .generateBundleVersion()
+                .as(StepVerifier::create)
+                .consumeNextWith(version -> assertThat(version).isEqualTo(result2))
+                .verifyComplete();
 
         assertThat(result).isNotEqualTo(result2);
     }
@@ -273,12 +283,180 @@ class PluginServiceImplTest {
         var clock = Clock.fixed(Instant.now(), ZoneId.systemDefault());
         pluginService.setClock(clock);
         when(pluginManager.isDevelopment()).thenReturn(true);
-        pluginService.generateBundleVersion()
-            .as(StepVerifier::create)
-            .expectNext(String.valueOf(clock.instant().toEpochMilli()))
-            .verifyComplete();
+        pluginService
+                .generateBundleVersion()
+                .as(StepVerifier::create)
+                .expectNext(String.valueOf(clock.instant().toEpochMilli()))
+                .verifyComplete();
 
-        verify(pluginManager, never()).getStartedPlugins();
+        verify(pluginManager, never()).startedPlugins();
+    }
+
+    @Test
+    void shouldGetStartedPluginNames() {
+        var plugin1 = mock(PluginWrapper.class);
+        when(plugin1.getPluginId()).thenReturn("plugin-1");
+        var plugin2 = mock(PluginWrapper.class);
+        when(plugin2.getPluginId()).thenReturn("plugin-2");
+        when(pluginManager.startedPlugins()).thenReturn(List.of(plugin1, plugin2));
+
+        pluginService
+                .getStartedPluginNames()
+                .as(StepVerifier::create)
+                .expectNext("plugin-1", "plugin-2")
+                .verifyComplete();
+    }
+
+    @Nested
+    class PresetPluginInstallTest {
+
+        @TempDir
+        Path tempDir;
+
+        Path presetOptionsPath;
+
+        @BeforeEach
+        void setUp() throws IOException, URISyntaxException {
+            presetOptionsPath = Paths.get(ResourceUtils.getURL("classpath:presets/plugins/fake-plugin.jar")
+                            .toURI())
+                    .getParent()
+                    .resolve("presets.json");
+            pluginService.setTempDir(tempDir);
+            lenient().when(systemVersionSupplier.get()).thenReturn(Version.parse("2.0.0"));
+            lenient().when(pluginsRootGetter.get()).thenReturn(tempDir.resolve("plugins"));
+        }
+
+        @AfterEach
+        void tearDown() throws IOException {
+            Files.deleteIfExists(presetOptionsPath);
+        }
+
+        @Test
+        void shouldAutoEnablePresetPluginByDefault() {
+            when(client.fetch(Plugin.class, "fake-plugin")).thenReturn(Mono.empty());
+            when(client.create(isA(Plugin.class)))
+                    .thenAnswer(invocation -> Mono.just(invocation.getArgument(0, Plugin.class)));
+            when(client.update(isA(Plugin.class)))
+                    .thenAnswer(invocation -> Mono.just(invocation.getArgument(0, Plugin.class)));
+
+            pluginService.installPresetPlugins().as(StepVerifier::create).verifyComplete();
+
+            var captor = ArgumentCaptor.forClass(Plugin.class);
+            verify(client).update(captor.capture());
+            assertTrue(captor.getValue().getSpec().getEnabled());
+        }
+
+        @Test
+        void shouldInstallPresetPluginWithoutAutoEnable() throws IOException {
+            Files.writeString(presetOptionsPath, """
+                    {
+                      "fake-plugin.jar": {
+                        "autoEnable": false
+                      }
+                    }
+                    """);
+            when(client.fetch(Plugin.class, "fake-plugin")).thenReturn(Mono.empty());
+            when(client.create(isA(Plugin.class)))
+                    .thenAnswer(invocation -> Mono.just(invocation.getArgument(0, Plugin.class)));
+
+            pluginService.installPresetPlugins().as(StepVerifier::create).verifyComplete();
+
+            var captor = ArgumentCaptor.forClass(Plugin.class);
+            verify(client).create(captor.capture());
+            verify(client, never()).update(isA(Plugin.class));
+            assertFalse(captor.getValue().getSpec().getEnabled());
+        }
+
+        @Test
+        void shouldEnablePresetPluginInstalledBefore() {
+            var existingPlugin = new Plugin();
+            existingPlugin.setMetadata(new Metadata());
+            existingPlugin.getMetadata().setName("fake-plugin");
+            existingPlugin.setSpec(new Plugin.PluginSpec());
+            when(client.fetch(Plugin.class, "fake-plugin")).thenReturn(Mono.just(existingPlugin));
+            when(client.get(Plugin.class, "fake-plugin")).thenReturn(Mono.just(existingPlugin));
+            when(client.update(isA(Plugin.class)))
+                    .thenAnswer(invocation -> Mono.just(invocation.getArgument(0, Plugin.class)));
+
+            pluginService.installPresetPlugins().as(StepVerifier::create).verifyComplete();
+
+            var captor = ArgumentCaptor.forClass(Plugin.class);
+            verify(client).update(captor.capture());
+            assertTrue(captor.getValue().getSpec().getEnabled());
+        }
+
+        @Test
+        void shouldRecoverWhenPresetPluginIsCreatedConcurrently() {
+            var existingPlugin = new Plugin();
+            existingPlugin.setMetadata(new Metadata());
+            existingPlugin.getMetadata().setName("fake-plugin");
+            existingPlugin.setSpec(new Plugin.PluginSpec());
+            when(client.fetch(Plugin.class, "fake-plugin")).thenReturn(Mono.empty());
+            when(client.create(isA(Plugin.class))).thenReturn(Mono.error(new DuplicateNameException("Duplicate name")));
+            when(client.get(Plugin.class, "fake-plugin")).thenReturn(Mono.just(existingPlugin));
+            when(client.update(isA(Plugin.class)))
+                    .thenAnswer(invocation -> Mono.just(invocation.getArgument(0, Plugin.class)));
+
+            pluginService.installPresetPlugins().as(StepVerifier::create).verifyComplete();
+
+            verify(client).update(isA(Plugin.class));
+        }
+
+        @Test
+        void shouldRecoverConcurrentPresetCreationAfterInstallationThreadIsInterrupted() {
+            var existingPlugin = new Plugin();
+            existingPlugin.setMetadata(new Metadata());
+            existingPlugin.getMetadata().setName("fake-plugin");
+            existingPlugin.setSpec(new Plugin.PluginSpec());
+            when(client.fetch(Plugin.class, "fake-plugin")).thenReturn(Mono.empty());
+            when(client.create(isA(Plugin.class)))
+                    .thenReturn(Mono.<Plugin>defer(() -> {
+                                Thread.currentThread().interrupt();
+                                return Mono.error(new DuplicateNameException("Duplicate name"));
+                            })
+                            .doFinally(signal -> Thread.interrupted()));
+            when(client.get(Plugin.class, "fake-plugin")).thenReturn(Mono.just(existingPlugin));
+            when(client.update(isA(Plugin.class)))
+                    .thenAnswer(invocation -> Mono.just(invocation.getArgument(0, Plugin.class)));
+
+            pluginService.installPresetPlugins().as(StepVerifier::create).verifyComplete();
+
+            verify(client).update(isA(Plugin.class));
+        }
+    }
+
+    @Test
+    void shouldPreferUiBundlesWhenAggregatingPluginBundles() throws IOException {
+        var plugin = mockStartedPlugin("fake-plugin", "plugin-for-ui-assets");
+        when(pluginManager.startedPlugins()).thenReturn(List.of(plugin));
+
+        toString(pluginService.uglifyJsBundle())
+                .as(StepVerifier::create)
+                .assertNext(content -> assertThat(content)
+                        .contains("console.log(\"ui\");")
+                        .doesNotContain("console.log(\"console\");"))
+                .verifyComplete();
+
+        toString(pluginService.uglifyCssBundle())
+                .as(StepVerifier::create)
+                .assertNext(content -> assertThat(content).contains(".ui").doesNotContain(".console"))
+                .verifyComplete();
+    }
+
+    @Test
+    void shouldFallBackToConsoleBundlesWhenUiIsMissing() throws IOException {
+        var plugin = mockStartedPlugin("fake-plugin", "plugin-for-console-assets");
+        when(pluginManager.startedPlugins()).thenReturn(List.of(plugin));
+
+        toString(pluginService.uglifyJsBundle())
+                .as(StepVerifier::create)
+                .assertNext(content -> assertThat(content).contains("console.log(\"console-only\");"))
+                .verifyComplete();
+
+        toString(pluginService.uglifyCssBundle())
+                .as(StepVerifier::create)
+                .assertNext(content -> assertThat(content).contains(".console-only"))
+                .verifyComplete();
     }
 
     @Nested
@@ -291,17 +469,19 @@ class PluginServiceImplTest {
                 p.statusNonNull().setPhase(Plugin.Phase.RESOLVED);
             });
 
-            when(client.get(Plugin.class, "fake-plugin")).thenReturn(Mono.just(plugin))
-                .thenReturn(Mono.fromSupplier(() -> {
-                    plugin.statusNonNull().setPhase(Plugin.Phase.STARTED);
-                    return plugin;
-                }));
+            when(client.get(Plugin.class, "fake-plugin"))
+                    .thenReturn(Mono.just(plugin))
+                    .thenReturn(Mono.fromSupplier(() -> {
+                        plugin.statusNonNull().setPhase(Plugin.Phase.STARTED);
+                        return plugin;
+                    }));
             when(client.update(plugin)).thenReturn(Mono.just(plugin));
 
-            pluginService.changeState("fake-plugin", true, false)
-                .as(StepVerifier::create)
-                .expectNext(plugin)
-                .verifyComplete();
+            pluginService
+                    .changeState("fake-plugin", true, false)
+                    .as(StepVerifier::create)
+                    .expectNext(plugin)
+                    .verifyComplete();
 
             assertTrue(plugin.getSpec().getEnabled());
         }
@@ -313,17 +493,19 @@ class PluginServiceImplTest {
                 p.statusNonNull().setPhase(Plugin.Phase.STARTED);
             });
 
-            when(client.get(Plugin.class, "fake-plugin")).thenReturn(Mono.just(plugin))
-                .thenReturn(Mono.fromSupplier(() -> {
-                    plugin.getStatus().setPhase(Plugin.Phase.STOPPED);
-                    return plugin;
-                }));
+            when(client.get(Plugin.class, "fake-plugin"))
+                    .thenReturn(Mono.just(plugin))
+                    .thenReturn(Mono.fromSupplier(() -> {
+                        plugin.getStatus().setPhase(Plugin.Phase.STOPPED);
+                        return plugin;
+                    }));
             when(client.update(plugin)).thenReturn(Mono.just(plugin));
 
-            pluginService.changeState("fake-plugin", false, false)
-                .as(StepVerifier::create)
-                .expectNext(plugin)
-                .verifyComplete();
+            pluginService
+                    .changeState("fake-plugin", false, false)
+                    .as(StepVerifier::create)
+                    .expectNext(plugin)
+                    .verifyComplete();
             assertFalse(plugin.getSpec().getEnabled());
         }
     }
@@ -345,21 +527,21 @@ class PluginServiceImplTest {
         @Test
         void shouldComputeBundleFileIfAbsent() {
             doReturn(Mono.just("different-version")).when(pluginService).generateBundleVersion();
-            var fakeContent = Mono.<DataBuffer>just(sharedInstance.wrap("fake-content".getBytes(
-                UTF_8)));
+            var fakeContent = Mono.<DataBuffer>just(sharedInstance.wrap("fake-content".getBytes(UTF_8)));
             cache.computeIfAbsent("fake-version", fakeContent)
-                .as(StepVerifier::create)
-                .assertNext(resource -> {
-                    try {
-                        assertEquals(tempDir.resolve("different-version.js"),
-                            resource.getFile().toPath());
-                        assertEquals("different-version.js", resource.getFilename());
-                        assertEquals("fake-content", resource.getContentAsString(UTF_8));
-                    } catch (IOException e) {
-                        throw new RuntimeException(e);
-                    }
-                })
-                .verifyComplete();
+                    .as(StepVerifier::create)
+                    .assertNext(resource -> {
+                        try {
+                            assertEquals(
+                                    tempDir.resolve("different-version.js"),
+                                    resource.getFile().toPath());
+                            assertEquals("different-version.js", resource.getFilename());
+                            assertEquals("fake-content", resource.getContentAsString(UTF_8));
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    })
+                    .verifyComplete();
 
             try {
                 FileSystemUtils.deleteRecursively(tempDir);
@@ -367,88 +549,86 @@ class PluginServiceImplTest {
                 throw new RuntimeException(e);
             }
             cache.computeIfAbsent("fake-version", fakeContent)
-                .as(StepVerifier::create)
-                .assertNext(resource -> {
-                    try {
-                        assertThat(Files.exists(tempDir)).isTrue();
-                        assertEquals(tempDir.resolve("different-version.js"),
-                            resource.getFile().toPath());
-                    } catch (IOException e) {
-                        throw new RuntimeException(e);
-                    }
-                })
-                .verifyComplete();
+                    .as(StepVerifier::create)
+                    .assertNext(resource -> {
+                        try {
+                            assertThat(Files.exists(tempDir)).isTrue();
+                            assertEquals(
+                                    tempDir.resolve("different-version.js"),
+                                    resource.getFile().toPath());
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    })
+                    .verifyComplete();
         }
 
         @Test
         void shouldNotComputeBundleFileIfPresentAndVersionIsMatch() {
             shouldComputeBundleFileIfAbsent();
 
-            var fakeContent = Mono.<DataBuffer>just(
-                sharedInstance.wrap("another-fake-content".getBytes(UTF_8)));
+            var fakeContent = Mono.<DataBuffer>just(sharedInstance.wrap("another-fake-content".getBytes(UTF_8)));
 
             cache.computeIfAbsent("different-version", fakeContent)
-                .as(StepVerifier::create)
-                .assertNext(resource -> {
-                    try {
-                        assertEquals("different-version.js", resource.getFilename());
-                        // The content won't be changed if the version is matched.
-                        assertEquals("fake-content", resource.getContentAsString(UTF_8));
-                    } catch (IOException e) {
-                        throw new RuntimeException(e);
-                    }
-                })
-                .verifyComplete();
+                    .as(StepVerifier::create)
+                    .assertNext(resource -> {
+                        try {
+                            assertEquals("different-version.js", resource.getFilename());
+                            // The content won't be changed if the version is matched.
+                            assertEquals("fake-content", resource.getContentAsString(UTF_8));
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    })
+                    .verifyComplete();
         }
 
         @Test
         void shouldComputeBundleFileIfPresentButVersionMismatch() {
             shouldComputeBundleFileIfAbsent();
 
-            var fakeContent = Mono.<DataBuffer>just(
-                sharedInstance.wrap("another-fake-content".getBytes(UTF_8)));
+            var fakeContent = Mono.<DataBuffer>just(sharedInstance.wrap("another-fake-content".getBytes(UTF_8)));
 
             doReturn(Mono.just("updated-version")).when(pluginService).generateBundleVersion();
 
             cache.computeIfAbsent("mismatch-version", fakeContent)
-                .as(StepVerifier::create)
-                .assertNext(resource -> {
-                    try {
-                        assertTrue(Files.notExists(tempDir.resolve("different-version.js")));
-                        assertEquals("updated-version.js", resource.getFilename());
-                        assertEquals("another-fake-content", resource.getContentAsString(UTF_8));
-                    } catch (IOException e) {
-                        throw new RuntimeException(e);
-                    }
-                })
-                .verifyComplete();
+                    .as(StepVerifier::create)
+                    .assertNext(resource -> {
+                        try {
+                            assertTrue(Files.notExists(tempDir.resolve("different-version.js")));
+                            assertEquals("updated-version.js", resource.getFilename());
+                            assertEquals("another-fake-content", resource.getContentAsString(UTF_8));
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    })
+                    .verifyComplete();
         }
 
         @RepeatedTest(10)
         void concurrentComputeBundleFileIfAbsent() {
-            lenient().doReturn(Mono.just("different-version"))
-                .when(pluginService)
-                .generateBundleVersion();
+            lenient()
+                    .doReturn(Mono.just("different-version"))
+                    .when(pluginService)
+                    .generateBundleVersion();
 
             var executorService = Executors.newCachedThreadPool();
 
             var probes = new ArrayList<PublisherProbe<DataBuffer>>();
             List<? extends Future<?>> futures = IntStream.range(0, 10)
-                .mapToObj(i -> {
-                    var fakeContent = Mono.<DataBuffer>just(sharedInstance.wrap(
-                        ("fake-content-" + i).getBytes(UTF_8)
-                    ));
-                    var probe = PublisherProbe.of(fakeContent);
-                    probes.add(probe);
-                    return executorService.submit(
-                        () -> {
+                    .mapToObj(i -> {
+                        var fakeContent =
+                                Mono.<DataBuffer>just(sharedInstance.wrap(("fake-content-" + i).getBytes(UTF_8)));
+                        var probe = PublisherProbe.of(fakeContent);
+                        probes.add(probe);
+                        return executorService.submit(() -> {
                             cache.computeIfAbsent("fake-version", probe.mono())
-                                .as(StepVerifier::create)
-                                .expectNextCount(1)
-                                .verifyComplete();
+                                    .as(StepVerifier::create)
+                                    .expectNextCount(1)
+                                    .verifyComplete();
                         });
-                })
-                .toList();
+                    })
+                    .toList();
             executorService.shutdown();
             futures.forEach(future -> {
                 try {
@@ -459,9 +639,8 @@ class PluginServiceImplTest {
             });
 
             // ensure only one probe was subscribed
-            var subscribedCount = probes.stream()
-                .filter(PublisherProbe::wasSubscribed)
-                .count();
+            var subscribedCount =
+                    probes.stream().filter(PublisherProbe::wasSubscribed).count();
             assertEquals(1, subscribedCount);
         }
     }
@@ -474,5 +653,29 @@ class PluginServiceImplTest {
         plugin.setStatus(new Plugin.PluginStatus());
         pluginConsumer.accept(plugin);
         return plugin;
+    }
+
+    private PluginWrapper mockStartedPlugin(String pluginId, String resourceRoot) throws IOException {
+        var pluginWrapper = mock(PluginWrapper.class);
+        var descriptor = mock(PluginDescriptor.class);
+        var pluginRoot = ResourceUtils.getURL("classpath:plugin/" + resourceRoot + "/");
+        var classLoader = new URLClassLoader(new URL[] {pluginRoot});
+        when(pluginWrapper.getPluginId()).thenReturn(pluginId);
+        lenient().when(pluginWrapper.getPluginClassLoader()).thenReturn(classLoader);
+        lenient().when(pluginWrapper.getDescriptor()).thenReturn(descriptor);
+        lenient().when(descriptor.getVersion()).thenReturn("1.0.0");
+        when(pluginManager.getPlugin(pluginId)).thenReturn(pluginWrapper);
+        return pluginWrapper;
+    }
+
+    private Mono<String> toString(Flux<DataBuffer> dataBuffers) {
+        return dataBuffers
+                .map(dataBuffer -> {
+                    var bytes = new byte[dataBuffer.readableByteCount()];
+                    dataBuffer.read(bytes);
+                    DataBufferUtils.release(dataBuffer);
+                    return new String(bytes, UTF_8);
+                })
+                .collect(Collectors.joining());
     }
 }

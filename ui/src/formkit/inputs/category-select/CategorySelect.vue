@@ -1,25 +1,52 @@
 <script lang="ts" setup>
-import HasPermission from "@/components/permission/HasPermission.vue";
-import { usePermission } from "@/utils/permission";
 import { usePostCategory } from "@console/modules/contents/posts/categories/composables/use-post-category";
 import {
-  convertTreeToCategories,
+  filterCategoryTreeNodes,
+  flattenCategoryTreeNodes,
+  getCategoryFromNode,
   type CategoryTreeNode,
 } from "@console/modules/contents/posts/categories/utils";
 import type { FormKitFrameworkContext } from "@formkit/core";
 import type { Category } from "@halo-dev/api-client";
 import { coreApiClient } from "@halo-dev/api-client";
-import { IconArrowRight } from "@halo-dev/components";
-import { onClickOutside } from "@vueuse/core";
+import { IconArrowRight, VPopover, VScrollArea } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
+import { useEventListener } from "@vueuse/core";
 import Fuse from "fuse.js";
 import ShortUniqueId from "short-unique-id";
 import { slugify } from "transliteration";
-import { computed, provide, ref, watch, type PropType, type Ref } from "vue";
+import {
+  computed,
+  nextTick,
+  provide,
+  ref,
+  useTemplateRef,
+  watch,
+  type PropType,
+  type Ref,
+} from "vue";
+import {
+  applyDataPermissionGuard,
+  noPermissionMessage,
+} from "@/formkit/utils/permission";
 import CategoryListItem from "./components/CategoryListItem.vue";
 import CategoryTag from "./components/CategoryTag.vue";
 import SearchResultListItem from "./components/SearchResultListItem.vue";
 
-const { currentUserHasPermission } = usePermission();
+const categoryPermissions = [
+  "system:categories:view",
+  "system:categories:manage",
+  "uc:categories:view",
+  "uc:categories:manage",
+  "system:posts:view",
+  "system:posts:manage",
+  "uc:posts:manage",
+];
+
+const categoryManagePermissions = [
+  "system:categories:manage",
+  "uc:categories:manage",
+];
 
 const props = defineProps({
   context: {
@@ -39,9 +66,50 @@ const multiple = computed(() => {
   return multiple === "true";
 });
 
-const { categories, categoriesTree, handleFetchCategories } = usePostCategory();
+const canViewCategories = applyDataPermissionGuard(
+  props.context.node,
+  categoryPermissions
+);
 
-provide<Ref<CategoryTreeNode[]>>("categoriesTree", categoriesTree);
+const { categories, categoriesTree, handleFetchCategories } = usePostCategory({
+  enabled: canViewCategories,
+});
+
+const excludedNames = computed(() => {
+  const names = props.context.excludedNames;
+  if (Array.isArray(names)) {
+    return names;
+  }
+  if (typeof names === "string") {
+    return names.split(",").map((name) => name.trim());
+  }
+  return [];
+});
+
+const filteredCategoriesTree = computed(() => {
+  return filterCategoryTreeNodes(categoriesTree.value, excludedNames.value);
+});
+
+const filteredCategories = computed(() => {
+  return flattenCategoryTreeNodes(filteredCategoriesTree.value);
+});
+
+const excludedNameSet = computed(() => {
+  return new Set(excludedNames.value.filter(Boolean));
+});
+
+const allowCreate = computed(() => {
+  const { allowCreate } = props.context;
+  if (allowCreate === undefined) {
+    return true;
+  }
+  if (typeof allowCreate === "boolean") {
+    return allowCreate;
+  }
+  return allowCreate === "true";
+});
+
+provide<Ref<CategoryTreeNode[]>>("categoriesTree", filteredCategoriesTree);
 
 const selectedCategory = ref<Category | CategoryTreeNode>();
 
@@ -52,10 +120,55 @@ provide<Ref<Category | CategoryTreeNode | undefined>>(
 
 const dropdownVisible = ref(false);
 const text = ref("");
-const wrapperRef = ref<HTMLElement>();
+const inputRef = useTemplateRef<HTMLInputElement>("inputRef");
 
-onClickOutside(wrapperRef, () => {
-  dropdownVisible.value = false;
+const listboxId = computed(() => `${props.context.id}-listbox`);
+
+const activeOptionId = computed(() => {
+  if (!dropdownVisible.value || !selectedCategory.value) {
+    return undefined;
+  }
+  return `category-${getCategoryFromNode(selectedCategory.value).metadata.name}`;
+});
+
+let blockEscapeKeyup = false;
+
+// Escape closes the panel through the popover itself. The surrounding modal
+// also listens for Escape on keyup, so swallow that keyup once the panel has
+// handled the key.
+useEventListener(
+  window,
+  "keydown",
+  (event: KeyboardEvent) => {
+    if (event.key === "Escape" && dropdownVisible.value) {
+      blockEscapeKeyup = true;
+    }
+  },
+  { capture: true }
+);
+
+useEventListener(
+  window,
+  "keyup",
+  (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !blockEscapeKeyup) {
+      return;
+    }
+    blockEscapeKeyup = false;
+    event.stopPropagation();
+  },
+  { capture: true }
+);
+
+// The non-modal popover moves focus to its content when it mounts, so return
+// the focus to the search input after the panel has rendered.
+watch(dropdownVisible, async (visible) => {
+  if (!visible) {
+    return;
+  }
+  await nextTick();
+  await nextTick();
+  inputRef.value?.focus();
 });
 
 // search
@@ -63,7 +176,7 @@ let fuse: Fuse<Category> | undefined = undefined;
 
 const searchResults = computed(() => {
   if (!text.value) {
-    return categories.value;
+    return filteredCategories.value;
   }
   return fuse?.search(text.value).map((item) => item.item) || [];
 });
@@ -81,13 +194,23 @@ watch(
 );
 
 watch(
-  () => categories.value,
+  () => filteredCategories.value,
   () => {
-    fuse = new Fuse(categories.value || [], {
+    fuse = new Fuse(filteredCategories.value || [], {
       keys: ["spec.displayName", "spec.slug"],
       useExtendedSearch: true,
       threshold: 0.2,
     });
+    if (props.context) {
+      // eslint-disable-next-line vue/no-mutating-props
+      props.context.options =
+        filteredCategories.value?.map((category) => {
+          return {
+            label: category.spec.displayName,
+            value: category.metadata.name,
+          };
+        }) || [];
+    }
   },
   {
     immediate: true,
@@ -113,10 +236,11 @@ const selectedCategories = computed(() => {
 });
 
 const isSelected = (category: CategoryTreeNode | Category) => {
+  const categoryName = getCategoryFromNode(category).metadata.name;
   if (multiple.value) {
-    return (props.context._value || []).includes(category.metadata.name);
+    return (props.context._value || []).includes(categoryName);
   }
-  return props.context._value === category.metadata.name;
+  return props.context._value === categoryName;
 };
 
 provide<(category: CategoryTreeNode | Category) => boolean>(
@@ -125,42 +249,61 @@ provide<(category: CategoryTreeNode | Category) => boolean>(
 );
 
 const handleSelect = (category: CategoryTreeNode | Category) => {
-  if (multiple.value) {
-    const currentValue = props.context._value || [];
-    if (currentValue.includes(category.metadata.name)) {
-      props.context.node.input(
-        currentValue.filter((name: string) => name !== category.metadata.name)
-      );
-    } else {
-      props.context.node.input([...currentValue, category.metadata.name]);
-      text.value = "";
-    }
+  const categoryName = getCategoryFromNode(category).metadata.name;
+  if (excludedNameSet.value.has(categoryName)) {
     return;
   }
-
-  props.context.node.input(
-    category.metadata.name === props.context._value
-      ? ""
-      : category.metadata.name
-  );
+  if (multiple.value) {
+    const currentValue = props.context._value || [];
+    if (currentValue.includes(categoryName)) {
+      props.context.node.input(
+        currentValue.filter((name: string) => name !== categoryName)
+      );
+    } else {
+      props.context.node.input([...currentValue, categoryName]);
+      text.value = "";
+    }
+  } else {
+    props.context.node.input(
+      categoryName === props.context._value ? "" : categoryName
+    );
+  }
+  // Selecting with the mouse moves the focus away from the input, so put it
+  // back once the category has been selected.
+  nextTick(() => inputRef.value?.focus());
 };
 
 const handleKeydown = (e: KeyboardEvent) => {
+  if (e.key === "Escape") {
+    return;
+  }
+
   if (!searchResults.value) return;
+
+  if (!dropdownVisible.value) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      dropdownVisible.value = true;
+    }
+    return;
+  }
 
   if (e.key === "ArrowDown") {
     e.preventDefault();
 
     const categoryIndices = text.value
       ? searchResults.value
-      : convertTreeToCategories(categoriesTree.value);
+      : flattenCategoryTreeNodes(filteredCategoriesTree.value);
 
     const index = categoryIndices.findIndex(
       (category) =>
-        category.metadata.name === selectedCategory.value?.metadata.name
+        category.metadata.name ===
+        (selectedCategory.value
+          ? getCategoryFromNode(selectedCategory.value).metadata.name
+          : undefined)
     );
 
-    if (index < searchResults.value.length - 1) {
+    if (index < categoryIndices.length - 1) {
       selectedCategory.value = categoryIndices[index + 1];
     }
     scrollToSelected();
@@ -171,11 +314,14 @@ const handleKeydown = (e: KeyboardEvent) => {
 
     const categoryIndices = text.value
       ? searchResults.value
-      : convertTreeToCategories(categoriesTree.value);
+      : flattenCategoryTreeNodes(filteredCategoriesTree.value);
 
     const index = categoryIndices.findIndex(
       (category) =>
-        category.metadata.name === selectedCategory.value?.metadata.name
+        category.metadata.name ===
+        (selectedCategory.value
+          ? getCategoryFromNode(selectedCategory.value).metadata.name
+          : undefined)
     );
     if (index > 0) {
       selectedCategory.value = categoryIndices[index - 1];
@@ -186,7 +332,7 @@ const handleKeydown = (e: KeyboardEvent) => {
   }
 
   if (e.key === "Enter") {
-    if (!selectedCategory.value && text.value) {
+    if (!selectedCategory.value && text.value && allowCreate.value) {
       handleCreateCategory();
       return;
     }
@@ -200,23 +346,28 @@ const handleKeydown = (e: KeyboardEvent) => {
 };
 
 const scrollToSelected = () => {
-  const selectedNodeName = selectedCategory.value
-    ? selectedCategory.value?.metadata.name
-    : "create";
-  const selectedNode = document.getElementById(`category-${selectedNodeName}`);
-  if (selectedNode) {
-    selectedNode.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest",
-      inline: "start",
-    });
-  }
+  // Wait for the options to render before looking them up.
+  nextTick(() => {
+    const selectedNodeName = selectedCategory.value
+      ? getCategoryFromNode(selectedCategory.value).metadata.name
+      : "create";
+    const selectedNode = document.getElementById(
+      `category-${selectedNodeName}`
+    );
+    if (selectedNode) {
+      selectedNode.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+        inline: "start",
+      });
+    }
+  });
 };
 
 const uid = new ShortUniqueId();
 
 const handleCreateCategory = async () => {
-  if (!currentUserHasPermission(["system:posts:manage"])) {
+  if (!allowCreate.value || !utils.permission.has(categoryManagePermissions)) {
     return;
   }
 
@@ -226,6 +377,8 @@ const handleCreateCategory = async () => {
   const { data: categoriesWithSameSlug } =
     await coreApiClient.content.category.listCategory({
       fieldSelector: [`spec.slug=${slug}`],
+      page: 1,
+      size: 1,
     });
 
   if (categoriesWithSameSlug.total) {
@@ -240,8 +393,9 @@ const handleCreateCategory = async () => {
         description: "",
         cover: "",
         template: "",
-        priority: categories.value?.length || 0 + 1,
-        children: [],
+        priority:
+          categories.value?.filter((category) => !category.spec.parent)
+            .length || 0,
       },
       apiVersion: "content.halo.run/v1alpha1",
       kind: "Category",
@@ -277,76 +431,111 @@ const handleDelete = () => {
 </script>
 
 <template>
-  <div
-    ref="wrapperRef"
-    :class="context.classes['post-categories-wrapper']"
-    @keydown="handleKeydown"
+  <VPopover
+    v-model:open="dropdownVisible"
+    :disabled="!canViewCategories"
+    :arrow="false"
+    match-trigger-width
+    :offset="10"
+    content-class="!p-0 overflow-hidden"
+    @open-auto-focus.prevent
   >
-    <div :class="context.classes['post-categories']">
-      <CategoryTag
-        v-for="(category, index) in selectedCategories"
-        :key="index"
-        :category="category"
-        @select="handleSelect"
-      />
-      <input
-        :value="text"
-        :class="context.classes.input"
-        type="text"
-        @input="onTextInput"
-        @focus="dropdownVisible = true"
-        @keydown.delete="handleDelete"
-      />
-    </div>
+    <div :class="context.classes['post-categories-wrapper']" role="group">
+      <!-- Keep chip interactions from toggling the popover through the trigger. -->
+      <div :class="context.classes['post-categories']" @click.stop>
+        <CategoryTag
+          v-for="(category, index) in selectedCategories"
+          :key="index"
+          :category="category"
+          @select="handleSelect"
+        />
+        <input
+          ref="inputRef"
+          :value="text"
+          :class="context.classes.input"
+          :aria-label="context.label"
+          :aria-controls="listboxId"
+          :aria-expanded="dropdownVisible"
+          :aria-activedescendant="activeOptionId"
+          aria-autocomplete="list"
+          role="combobox"
+          type="text"
+          :disabled="!canViewCategories"
+          :placeholder="canViewCategories ? undefined : noPermissionMessage()"
+          @input="onTextInput"
+          @click.stop="dropdownVisible = true"
+          @focus="dropdownVisible = true"
+          @keydown="handleKeydown"
+          @keydown.delete="handleDelete"
+        />
+      </div>
 
-    <div
-      :class="context.classes['post-categories-button']"
-      @click="dropdownVisible = !dropdownVisible"
-    >
-      <IconArrowRight class="rotate-90 text-gray-500 hover:text-gray-700" />
+      <div
+        :class="[
+          context.classes['post-categories-button'],
+          { 'cursor-not-allowed opacity-60': !canViewCategories },
+        ]"
+      >
+        <IconArrowRight
+          class="text-foreground-muted hover:text-foreground-secondary rotate-90"
+        />
+      </div>
     </div>
-
-    <div v-if="dropdownVisible" :class="context.classes['dropdown-wrapper']">
-      <ul class="p-1">
-        <HasPermission
-          v-if="text.trim()"
-          :permissions="['system:posts:manage']"
+    <template #content>
+      <VScrollArea
+        :class="context.classes['dropdown-wrapper']"
+        :viewport-class="context.classes['dropdown-viewport']"
+      >
+        <ul
+          :id="listboxId"
+          :aria-multiselectable="multiple || undefined"
+          class="p-1"
+          role="listbox"
         >
-          <li
-            id="category-create"
-            class="group flex cursor-pointer items-center justify-between rounded p-2"
-            :class="{
-              'bg-gray-100': selectedCategory === undefined,
-            }"
-            @click="handleCreateCategory"
+          <HasPermission
+            v-if="allowCreate && text.trim()"
+            :permissions="categoryManagePermissions"
           >
-            <span class="text-xs text-gray-700 group-hover:text-gray-900">
-              {{
-                $t("core.formkit.category_select.creation_label", {
-                  text: text,
-                })
-              }}
-            </span>
-          </li>
-        </HasPermission>
+            <li
+              id="category-create"
+              class="group rounded-base flex cursor-pointer items-center justify-between p-2"
+              :class="{
+                'bg-surface-muted': selectedCategory === undefined,
+              }"
+              :aria-selected="false"
+              role="option"
+              @click="handleCreateCategory"
+            >
+              <span
+                class="text-foreground-secondary group-hover:text-foreground text-xs"
+              >
+                {{
+                  $t("core.formkit.category_select.creation_label", {
+                    text: text,
+                  })
+                }}
+              </span>
+            </li>
+          </HasPermission>
 
-        <template v-if="text">
-          <SearchResultListItem
-            v-for="category in searchResults"
-            :key="category.metadata.name"
-            :category="category"
-            @select="handleSelect"
-          />
-        </template>
-        <template v-else>
-          <CategoryListItem
-            v-for="category in categoriesTree"
-            :key="category.metadata.name"
-            :category="category"
-            @select="handleSelect"
-          />
-        </template>
-      </ul>
-    </div>
-  </div>
+          <template v-if="text">
+            <SearchResultListItem
+              v-for="category in searchResults"
+              :key="category.metadata.name"
+              :category="category"
+              @select="handleSelect"
+            />
+          </template>
+          <template v-else>
+            <CategoryListItem
+              v-for="category in filteredCategoriesTree"
+              :key="category.category.metadata.name"
+              :category="category"
+              @select="handleSelect"
+            />
+          </template>
+        </ul>
+      </VScrollArea>
+    </template>
+  </VPopover>
 </template>

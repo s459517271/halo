@@ -1,11 +1,9 @@
 package run.halo.app.content.comment;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 import java.util.List;
 import java.util.Map;
@@ -17,13 +15,18 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.reactive.function.server.MockServerRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.reactive.function.server.HandlerStrategies;
+import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -37,13 +40,8 @@ import run.halo.app.core.extension.content.Comment;
 import run.halo.app.core.extension.content.Post;
 import run.halo.app.core.user.service.RoleService;
 import run.halo.app.core.user.service.UserService;
-import run.halo.app.extension.ListOptions;
-import run.halo.app.extension.ListResult;
-import run.halo.app.extension.Metadata;
-import run.halo.app.extension.PageRequest;
-import run.halo.app.extension.ReactiveExtensionClient;
-import run.halo.app.extension.Ref;
-import run.halo.app.infra.SystemConfigurableEnvironmentFetcher;
+import run.halo.app.extension.*;
+import run.halo.app.infra.SystemConfigFetcher;
 import run.halo.app.infra.SystemSetting;
 import run.halo.app.infra.utils.JsonUtils;
 import run.halo.app.plugin.extensionpoint.ExtensionGetter;
@@ -55,11 +53,11 @@ import run.halo.app.security.authorization.AuthorityUtils;
  * @author guqing
  * @since 2.0.0
  */
-@ExtendWith(SpringExtension.class)
+@ExtendWith({SpringExtension.class, MockitoExtension.class})
 class CommentServiceImplTest {
 
     @Mock
-    SystemConfigurableEnvironmentFetcher environmentFetcher;
+    SystemConfigFetcher environmentFetcher;
 
     @Mock
     ReactiveExtensionClient client;
@@ -79,6 +77,9 @@ class CommentServiceImplTest {
     @Mock
     CounterService counterService;
 
+    @Mock
+    CommentPermalinkService permalinkService;
+
     private static User createUser(String name) {
         User user = new User();
         user.setMetadata(new Metadata());
@@ -92,30 +93,28 @@ class CommentServiceImplTest {
 
     @Test
     void listComment() {
+        when(permalinkService.getPermalink(any())).thenReturn(Mono.empty());
         var comments = new ListResult<Comment>(1, 10, 3, comments());
         when(client.listBy(eq(Comment.class), any(ListOptions.class), any(PageRequest.class)))
-            .thenReturn(Mono.just(comments));
+                .thenReturn(Mono.just(comments));
 
         PostCommentSubject postCommentSubject = Mockito.mock(PostCommentSubject.class);
-        when(extensionGetter.getExtensions(CommentSubject.class))
-            .thenReturn(Flux.just(postCommentSubject));
+        when(extensionGetter.getExtensions(CommentSubject.class)).thenReturn(Flux.just(postCommentSubject));
 
         when(postCommentSubject.supports(any())).thenReturn(true);
         when(postCommentSubject.get(eq("fake-post"))).thenReturn(Mono.just(post()));
 
-        when(userService.getUserOrGhost(any()))
-            .thenReturn(Mono.just(ghostUser()));
+        when(userService.getUserOrGhost(any())).thenReturn(Mono.just(ghostUser()));
         // when(userService.getUserOrGhost("A-owner"))
         //     .thenReturn(Mono.just(createUser("A-owner")));
-        when(userService.getUserOrGhost("B-owner"))
-            .thenReturn(Mono.just(createUser("B-owner")));
+        when(userService.getUserOrGhost("B-owner")).thenReturn(Mono.just(createUser("B-owner")));
 
         ServerWebExchange exchange = mock(ServerWebExchange.class);
         MultiValueMap<String, String> queryParams = new LinkedMultiValueMap<>();
         MockServerRequest request = MockServerRequest.builder()
-            .queryParams(queryParams)
-            .exchange(exchange)
-            .build();
+                .queryParams(queryParams)
+                .exchange(exchange)
+                .build();
         ServerHttpRequest httpRequest = mock(ServerHttpRequest.class);
         when(exchange.getRequest()).thenReturn(httpRequest);
         when(httpRequest.getQueryParams()).thenReturn(queryParams);
@@ -136,16 +135,34 @@ class CommentServiceImplTest {
         when(counterService.getByName(eq(commentCCounter))).thenReturn(Mono.just(counterC));
 
         StepVerifier.create(listResultMono)
-            .consumeNextWith(result -> {
-                try {
-                    JSONAssert.assertEquals(expectListResultJson(),
-                        JsonUtils.objectToJson(result),
-                        true);
-                } catch (JSONException e) {
-                    throw new RuntimeException(e);
-                }
-            })
-            .verifyComplete();
+                .consumeNextWith(result -> {
+                    try {
+                        JSONAssert.assertEquals(expectListResultJson(), JsonUtils.objectToJson(result), true);
+                    } catch (JSONException e) {
+                        throw new RuntimeException(e);
+                    }
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void shouldCountCommentsByStatusWithIndependentApprovalFilters() {
+        when(client.countBy(eq(Comment.class), any(ListOptions.class)))
+                .thenReturn(Mono.just(10L), Mono.just(6L), Mono.just(4L));
+
+        var result = commentService
+                .getStatusCounts(createQuery("?approved=true&keyword=halo"))
+                .block();
+
+        assertThat(result).isEqualTo(new CommentStatusCounts(10, 6, 4));
+
+        var listOptionsCaptor = ArgumentCaptor.forClass(ListOptions.class);
+        verify(client, times(3)).countBy(eq(Comment.class), listOptionsCaptor.capture());
+        var captured = listOptionsCaptor.getAllValues();
+        assertThat(captured.get(0).getFieldSelector().query().toString()).doesNotContain("spec.approved");
+        assertThat(captured.get(1).getFieldSelector().query().toString()).contains("spec.approved = true");
+        assertThat(captured.get(2).getFieldSelector().query().toString())
+                .contains("spec.approved = false", "status.pendingReplyCount > 0");
     }
 
     @Test
@@ -153,9 +170,8 @@ class CommentServiceImplTest {
     void create() throws JSONException {
         var commentSetting = getCommentSetting();
         when(environmentFetcher.fetchComment()).thenReturn(Mono.just(commentSetting));
-        when(roleService.contains(Set.of("USER"),
-            Set.of(AuthorityUtils.COMMENT_MANAGEMENT_ROLE_NAME)))
-            .thenReturn(Mono.just(false));
+        when(roleService.contains(Set.of("USER"), Set.of(AuthorityUtils.COMMENT_MANAGEMENT_ROLE_NAME)))
+                .thenReturn(Mono.just(false));
 
         CommentRequest commentRequest = new CommentRequest();
         commentRequest.setRaw("fake-raw");
@@ -165,14 +181,12 @@ class CommentServiceImplTest {
 
         ArgumentCaptor<Comment> captor = ArgumentCaptor.forClass(Comment.class);
 
-        when(client.fetch(eq(User.class), eq("B-owner")))
-            .thenReturn(Mono.just(createUser("B-owner")));
+        when(client.fetch(eq(User.class), eq("B-owner"))).thenReturn(Mono.just(createUser("B-owner")));
         Comment commentToCreate = commentRequest.toComment();
         commentToCreate.getMetadata().setName("fake");
         Mono<Comment> commentMono = commentService.create(commentToCreate);
         when(client.create(any())).thenReturn(Mono.empty());
-        StepVerifier.create(commentMono)
-            .verifyComplete();
+        StepVerifier.create(commentMono).verifyComplete();
 
         verify(client, times(1)).create(captor.capture());
         Comment comment = captor.getValue();
@@ -205,17 +219,16 @@ class CommentServiceImplTest {
                         "name": "fake"
                     }
                 }
-                """,
-            JsonUtils.objectToJson(comment),
-            true);
+                """, JsonUtils.objectToJson(comment), true);
     }
 
     private List<Comment> comments() {
         Comment a = comment("A");
         a.getSpec().getOwner().setKind(Comment.CommentOwner.KIND_EMAIL);
-        a.getSpec().getOwner()
-            .setAnnotations(Map.of(Comment.CommentOwner.AVATAR_ANNO, "avatar",
-                Comment.CommentOwner.WEBSITE_ANNO, "website"));
+        a.getSpec()
+                .getOwner()
+                .setAnnotations(Map.of(
+                        Comment.CommentOwner.AVATAR_ANNO, "avatar", Comment.CommentOwner.WEBSITE_ANNO, "website"));
         return List.of(a, comment("B"), comment("C"));
     }
 
@@ -249,6 +262,14 @@ class CommentServiceImplTest {
         commentSetting.setSystemUserOnly(true);
         commentSetting.setRequireReviewForNew(true);
         return commentSetting;
+    }
+
+    private CommentQuery createQuery(String rawQuery) {
+        var request = MockServerHttpRequest.get("/apis/api.console.halo.run/v1alpha1/comments" + rawQuery)
+                .build();
+        var exchange = MockServerWebExchange.from(request);
+        return new CommentQuery(
+                ServerRequest.create(exchange, HandlerStrategies.withDefaults().messageReaders()));
     }
 
     User ghostUser() {
@@ -306,7 +327,8 @@ class CommentServiceImplTest {
                             "spec": {
                                 "title": "post-A",
                                 "headSnapshot": "base-snapshot",
-                                "baseSnapshot": "snapshot-A"
+                                "baseSnapshot": "snapshot-A",
+                                "priority": 0
                             },
                             "apiVersion": "content.halo.run/v1alpha1",
                             "kind": "Post",
@@ -352,7 +374,8 @@ class CommentServiceImplTest {
                             "spec": {
                                 "title": "post-A",
                                 "headSnapshot": "base-snapshot",
-                                "baseSnapshot": "snapshot-A"
+                                "baseSnapshot": "snapshot-A",
+                                "priority": 0
                             },
                             "apiVersion": "content.halo.run/v1alpha1",
                             "kind": "Post",
@@ -397,7 +420,8 @@ class CommentServiceImplTest {
                             "spec": {
                                 "title": "post-A",
                                 "headSnapshot": "base-snapshot",
-                                "baseSnapshot": "snapshot-A"
+                                "baseSnapshot": "snapshot-A",
+                                "priority": 0
                             },
                             "apiVersion": "content.halo.run/v1alpha1",
                             "kind": "Post",

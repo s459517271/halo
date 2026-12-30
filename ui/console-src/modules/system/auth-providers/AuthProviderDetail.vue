@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { useSettingFormConvert } from "@console/composables/use-setting-form";
+import type { FormKitSchemaCondition, FormKitSchemaNode } from "@formkit/core";
 import type { AuthProvider, Setting } from "@halo-dev/api-client";
 import { coreApiClient } from "@halo-dev/api-client";
 import {
@@ -9,18 +9,20 @@ import {
   VCard,
   VDescription,
   VDescriptionItem,
+  VPageShell,
   VPageHeader,
   VTabbar,
 } from "@halo-dev/components";
 import { useQuery } from "@tanstack/vue-query";
-import { computed, ref, toRaw } from "vue";
+import { computed, ref, shallowRef, toRaw, toRefs, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 
-const route = useRoute();
 const { t } = useI18n();
+const route = useRoute();
+const { name } = toRefs(route.params);
 
-const tabs = ref<{ id: string; label: string }[]>([
+const tabs = shallowRef<{ id: string; label: string }[]>([
   {
     id: "detail",
     label: t("core.identity_authentication.tabs.detail"),
@@ -29,40 +31,55 @@ const tabs = ref<{ id: string; label: string }[]>([
 
 const activeTab = ref<string>("detail");
 
-const { data: authProvider } = useQuery<AuthProvider>({
-  queryKey: ["auth-provider", route.params.name],
-  queryFn: async () => {
-    const { data } = await coreApiClient.auth.authProvider.getAuthProvider({
-      name: route.params.name as string,
-    });
-    return data;
-  },
-  onSuccess(data) {
-    if (data.spec.settingRef?.name) {
-      tabs.value.push({
-        id: "setting",
-        label: t("core.identity_authentication.tabs.setting"),
+const { data: authProvider, isLoading: authProviderLoading } =
+  useQuery<AuthProvider>({
+    queryKey: ["auth-provider", name],
+    queryFn: async () => {
+      const { data } = await coreApiClient.auth.authProvider.getAuthProvider({
+        name: name.value as string,
       });
+      return data;
+    },
+    enabled: computed(() => !!name.value),
+  });
+
+watch(
+  () => authProvider.value,
+  () => {
+    if (authProvider.value?.spec.settingRef?.name) {
+      tabs.value = [
+        ...tabs.value,
+        {
+          id: "setting",
+          label: t("core.identity_authentication.tabs.setting"),
+        },
+      ];
     }
   },
-  enabled: computed(() => !!route.params.name),
-});
-
-// setting
-const saving = ref(false);
-const group = computed(
-  () => authProvider.value?.spec.settingRef?.group as string
+  {
+    immediate: true,
+  }
 );
 
-const { data: setting, refetch: handleFetchSettings } = useQuery<Setting>({
-  queryKey: [
-    "auth-provider-setting",
-    authProvider.value?.spec.settingRef?.name,
-  ],
+// setting
+const isSubmitting = ref(false);
+const settingName = computed(() => authProvider.value?.spec.settingRef?.name);
+const settingGroup = computed(
+  () => authProvider.value?.spec.settingRef?.group as string
+);
+const settingFormId = computed(() =>
+  settingGroup.value ? `auth-provider-setting-form-${settingGroup.value}` : ""
+);
+const configMapName = computed(
+  () => authProvider.value?.spec.configMapRef?.name
+);
+
+const { data: setting, refetch: refetchSettings } = useQuery<Setting>({
+  queryKey: ["auth-provider-setting", settingName.value],
   queryFn: async () => {
     const { data } = await coreApiClient.setting.getSetting(
       {
-        name: authProvider.value?.spec.settingRef?.name as string,
+        name: settingName.value as string,
       },
       {
         mute: true,
@@ -70,18 +87,24 @@ const { data: setting, refetch: handleFetchSettings } = useQuery<Setting>({
     );
     return data;
   },
-  enabled: computed(() => !!authProvider.value?.spec.settingRef?.name),
+  enabled: computed(() => !!settingName.value),
 });
 
-const { data: configMap, refetch: handleFetchConfigMap } = useQuery({
-  queryKey: [
-    "auth-provider-configMap",
-    authProvider.value?.spec.configMapRef?.name,
-  ],
+const formSchema = computed(() => {
+  if (!setting.value) {
+    return;
+  }
+  const { forms } = setting.value.spec;
+  return forms.find((item) => item.group === settingGroup.value)
+    ?.formSchema as (FormKitSchemaCondition | FormKitSchemaNode)[];
+});
+
+const { data: configMap, refetch: refetchConfigMap } = useQuery({
+  queryKey: ["auth-provider-configMap", configMapName],
   queryFn: async () => {
     const { data } = await coreApiClient.configMap.getConfigMap(
       {
-        name: authProvider.value?.spec.configMapRef?.name as string,
+        name: configMapName.value as string,
       },
       {
         mute: true,
@@ -92,7 +115,7 @@ const { data: configMap, refetch: handleFetchConfigMap } = useQuery({
   retry: 0,
   onError: async () => {
     const data = {};
-    data[group.value] = "";
+    data[settingGroup.value] = "{}";
     await coreApiClient.configMap.createConfigMap({
       configMap: {
         apiVersion: "v1alpha1",
@@ -104,37 +127,46 @@ const { data: configMap, refetch: handleFetchConfigMap } = useQuery({
       },
     });
 
-    await handleFetchConfigMap();
+    await refetchConfigMap();
   },
-  enabled: computed(
-    () => !!authProvider.value?.spec.configMapRef?.name && !!setting.value
-  ),
+  enabled: computed(() => !!configMapName.value && !!setting.value),
 });
 
-const { configMapFormData, formSchema, convertToSave } = useSettingFormConvert(
-  setting,
-  configMap,
-  group
-);
-
-const handleSaveConfigMap = async () => {
-  saving.value = true;
-  const configMapToUpdate = convertToSave();
-  if (!configMapToUpdate || !authProvider?.value) {
-    saving.value = false;
-    return;
+const configMapData = computed(() => {
+  if (!configMap.value) {
+    return {};
   }
+  return JSON.parse(configMap.value.data?.[settingGroup.value] || "{}");
+});
 
-  await coreApiClient.configMap.updateConfigMap({
-    name: authProvider.value.spec.configMapRef?.name as string,
-    configMap: configMapToUpdate,
-  });
+const onSubmit = async (data: Record<string, unknown>) => {
+  try {
+    isSubmitting.value = true;
 
-  Toast.success(t("core.common.toast.save_success"));
+    const { data: configMapToUpdate } =
+      await coreApiClient.configMap.getConfigMap({
+        name: configMapName.value as string,
+      });
 
-  await handleFetchSettings();
-  await handleFetchConfigMap();
-  saving.value = false;
+    await coreApiClient.configMap.updateConfigMap({
+      name: configMapName.value as string,
+      configMap: {
+        ...configMapToUpdate,
+        data: {
+          ...(configMapToUpdate?.data || {}),
+          [settingGroup.value]: JSON.stringify(data),
+        },
+      },
+    });
+    await refetchSettings();
+    await refetchConfigMap();
+    Toast.success(t("core.common.toast.save_success"));
+  } catch (error) {
+    console.error(error);
+    Toast.error(t("core.common.toast.save_failed_and_retry"));
+  } finally {
+    isSubmitting.value = false;
+  }
 };
 
 const displayName = computed(() => {
@@ -161,27 +193,30 @@ const description = computed(() => {
 </script>
 
 <template>
-  <VPageHeader :title="displayName">
-    <template #icon>
-      <VAvatar
-        :src="authProvider?.spec.logo"
-        :alt="authProvider?.spec.displayName"
-        size="sm"
-      />
+  <VPageShell>
+    <template #header>
+      <VPageHeader :loading="authProviderLoading" :title="displayName">
+        <template #icon>
+          <VAvatar
+            :src="authProvider?.spec.logo"
+            :alt="authProvider?.spec.displayName"
+            size="sm"
+          />
+        </template>
+      </VPageHeader>
     </template>
-  </VPageHeader>
 
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
+    <VCard flush>
       <template #header>
         <VTabbar
           v-model:active-id="activeTab"
           :items="tabs"
-          class="w-full !rounded-none"
-          type="outline"
+          flush
+          class="w-full"
+          variant="outline"
         ></VTabbar>
       </template>
-      <div class="bg-white">
+      <div class="bg-surface">
         <div v-if="activeTab === 'detail'">
           <VDescription>
             <VDescriptionItem
@@ -202,6 +237,7 @@ const description = computed(() => {
               <a
                 v-if="authProvider?.spec.website"
                 :href="authProvider?.spec.website"
+                class="rounded-xs"
                 target="_blank"
               >
                 {{ authProvider.spec.website }}
@@ -218,6 +254,7 @@ const description = computed(() => {
               <a
                 v-if="authProvider?.spec.helpPage"
                 :href="authProvider?.spec.helpPage"
+                class="rounded-xs"
                 target="_blank"
               >
                 {{ authProvider.spec.helpPage }}
@@ -234,30 +271,29 @@ const description = computed(() => {
             />
           </VDescription>
         </div>
-        <div v-if="activeTab === 'setting'" class="bg-white p-4">
+        <div v-if="activeTab === 'setting'" class="bg-surface p-4">
           <div>
             <FormKit
-              v-if="group && formSchema && configMapFormData"
-              :id="group"
-              v-model="configMapFormData[group]"
-              :name="group"
-              :actions="false"
+              v-if="settingGroup && formSchema && configMapData"
+              :id="settingFormId"
+              :model-value="configMapData"
+              :name="settingGroup"
               :preserve="true"
               type="form"
-              @submit="handleSaveConfigMap"
+              @submit="onSubmit"
             >
               <FormKitSchema
                 :schema="toRaw(formSchema)"
-                :data="configMapFormData[group]"
+                :data="configMapData"
               />
             </FormKit>
           </div>
           <div class="pt-5">
             <div class="flex justify-start">
               <VButton
-                :loading="saving"
-                type="secondary"
-                @click="$formkit.submit(group || '')"
+                :loading="isSubmitting"
+                color="primary"
+                @click="$formkit.submit(settingFormId)"
               >
                 {{ $t("core.common.buttons.save") }}
               </VButton>
@@ -266,5 +302,5 @@ const description = computed(() => {
         </div>
       </div>
     </VCard>
-  </div>
+  </VPageShell>
 </template>

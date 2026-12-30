@@ -1,10 +1,10 @@
 package run.halo.app.core.endpoint.console;
 
+import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 import static org.springdoc.core.fn.builders.apiresponse.Builder.responseBuilder;
-import static run.halo.app.extension.index.query.QueryFactory.and;
-import static run.halo.app.extension.index.query.QueryFactory.equal;
-import static run.halo.app.extension.index.query.QueryFactory.isNull;
+import static run.halo.app.extension.index.query.Queries.*;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import org.springdoc.webflux.core.fn.SpringdocRouteBuilder;
 import org.springframework.stereotype.Component;
@@ -12,15 +12,12 @@ import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
-import run.halo.app.core.extension.Counter;
+import run.halo.app.core.counter.CounterService;
 import run.halo.app.core.extension.User;
 import run.halo.app.core.extension.content.Post;
 import run.halo.app.core.extension.endpoint.CustomEndpoint;
 import run.halo.app.extension.ListOptions;
-import run.halo.app.extension.PageRequestImpl;
 import run.halo.app.extension.ReactiveExtensionClient;
-import run.halo.app.extension.router.selector.FieldSelector;
-import run.halo.app.extension.router.selector.LabelSelector;
 
 /**
  * Stats endpoint.
@@ -32,68 +29,88 @@ import run.halo.app.extension.router.selector.LabelSelector;
 public class StatsEndpoint implements CustomEndpoint {
 
     private final ReactiveExtensionClient client;
+    private final CounterService counterService;
 
-    public StatsEndpoint(ReactiveExtensionClient client) {
+    public StatsEndpoint(ReactiveExtensionClient client, CounterService counterService) {
         this.client = client;
+        this.counterService = counterService;
     }
 
     @Override
     public RouterFunction<ServerResponse> endpoint() {
         var tag = "SystemV1alpha1Console";
         return SpringdocRouteBuilder.route()
-            .GET("stats", this::getStats, builder -> builder.operationId("getStats")
-                .description("Get stats.")
-                .tag(tag)
-                .response(responseBuilder()
-                    .implementation(DashboardStats.class)
-                )
-            )
-            .build();
+                .GET(
+                        "stats",
+                        this::getStats,
+                        builder -> builder.operationId("getStats")
+                                .description("Get stats.")
+                                .tag(tag)
+                                .response(responseBuilder().implementation(DashboardStats.class)))
+                .build();
     }
 
     Mono<ServerResponse> getStats(ServerRequest request) {
-        return client.list(Counter.class, null, null)
-            .reduce(DashboardStats.emptyStats(), (stats, counter) -> {
-                stats.setVisits(stats.getVisits() + counter.getVisit());
-                stats.setComments(stats.getComments() + counter.getTotalComment());
-                stats.setApprovedComments(
-                    stats.getApprovedComments() + counter.getApprovedComment());
-                stats.setUpvotes(stats.getUpvotes() + counter.getUpvote());
-                return stats;
-            })
-            .flatMap(stats -> {
-                var listOptions = new ListOptions();
-                listOptions.setLabelSelector(LabelSelector.builder()
-                    .notEq(User.HIDDEN_USER_LABEL, "true")
-                    .build()
-                );
-                listOptions.setFieldSelector(
-                    FieldSelector.of(isNull("metadata.deletionTimestamp")));
-                return client.listBy(User.class, listOptions, PageRequestImpl.ofSize(1))
-                    .doOnNext(result -> stats.setUsers((int) result.getTotal()))
-                    .thenReturn(stats);
-            })
-            .flatMap(stats -> {
-                var listOptions = new ListOptions();
-                listOptions.setFieldSelector(FieldSelector.of(
-                    and(isNull("metadata.deletionTimestamp"),
-                        equal("spec.deleted", "false")))
-                );
-                return client.listBy(Post.class, listOptions, PageRequestImpl.ofSize(1))
-                    .doOnNext(list -> stats.setPosts((int) list.getTotal()))
-                    .thenReturn(stats);
-            })
-            .flatMap(stats -> ServerResponse.ok().bodyValue(stats));
+        var stats = DashboardStats.emptyStats();
+        Mono<Void> setFromCounters = counterService
+                .getStats()
+                .doOnNext(counterStats -> {
+                    stats.setVisits(counterStats.visits());
+                    stats.setComments(counterStats.comments());
+                    stats.setApprovedComments(counterStats.approvedComments());
+                    stats.setUpvotes(counterStats.upvotes());
+                })
+                .then();
+
+        Mono<Void> setUsers = client.countBy(
+                        User.class,
+                        ListOptions.builder()
+                                .labelSelector()
+                                .notEq(User.HIDDEN_USER_LABEL, "true")
+                                .end()
+                                .andQuery(isNull("metadata.deletionTimestamp"))
+                                .build())
+                .doOnNext(stats::setUsers)
+                .then();
+        Mono<Void> setPosts = client.countBy(
+                        Post.class,
+                        ListOptions.builder()
+                                .andQuery(and(isNull("metadata.deletionTimestamp"), equal("spec.deleted", "false")))
+                                .build())
+                .doOnNext(stats::setPosts)
+                .then();
+
+        return Mono.when(setFromCounters, setUsers, setPosts)
+                .thenReturn(stats)
+                .flatMap(body -> ServerResponse.ok().bodyValue(body));
     }
 
+    /** Dashboard statistics for the console overview. */
     @Data
     public static class DashboardStats {
-        private Integer visits;
-        private Integer comments;
-        private Integer approvedComments;
-        private Integer upvotes;
-        private Integer users;
-        private Integer posts;
+        /** Total visit count. */
+        @Schema(requiredMode = REQUIRED)
+        private long visits;
+
+        /** Total comment count. */
+        @Schema(requiredMode = REQUIRED)
+        private long comments;
+
+        /** Approved comment count. */
+        @Schema(requiredMode = REQUIRED)
+        private long approvedComments;
+
+        /** Total upvote count. */
+        @Schema(requiredMode = REQUIRED)
+        private long upvotes;
+
+        /** Total user count. */
+        @Schema(requiredMode = REQUIRED)
+        private long users;
+
+        /** Total non-deleted post count. */
+        @Schema(requiredMode = REQUIRED)
+        private long posts;
 
         /**
          * Creates an empty stats that populated initialize value.
@@ -102,12 +119,12 @@ public class StatsEndpoint implements CustomEndpoint {
          */
         public static DashboardStats emptyStats() {
             DashboardStats stats = new DashboardStats();
-            stats.setVisits(0);
-            stats.setComments(0);
-            stats.setApprovedComments(0);
-            stats.setUpvotes(0);
-            stats.setUsers(0);
-            stats.setPosts(0);
+            stats.setVisits(0L);
+            stats.setComments(0L);
+            stats.setApprovedComments(0L);
+            stats.setUpvotes(0L);
+            stats.setUsers(0L);
+            stats.setPosts(0L);
             return stats;
         }
     }

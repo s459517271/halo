@@ -23,7 +23,7 @@
 ```ts
 import type { ListedPost } from "@halo-dev/api-client";
 import { VDropdownItem } from "@halo-dev/components";
-import { definePlugin } from "@halo-dev/console-shared";
+import { definePlugin } from "@halo-dev/ui-shared";
 import axios from "axios";
 import { markRaw } from "vue";
 
@@ -70,3 +70,5 @@ export interface OperationItem<T> {
   children?: OperationItem<T>[];        // 子菜单
 }
 ```
+
+批量操作扩展点见 [Entity 数据列表批量操作扩展点](./entity-list-batch-operation.md)。

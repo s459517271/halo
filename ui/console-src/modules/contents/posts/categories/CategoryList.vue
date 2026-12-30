@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { coreApiClient } from "@halo-dev/api-client";
+import { consoleApiClient } from "@halo-dev/api-client";
 import {
   IconAddCircle,
   IconBookRead,
@@ -7,6 +7,7 @@ import {
   VCard,
   VEmpty,
   VLoading,
+  VPageShell,
   VPageHeader,
   VSpace,
 } from "@halo-dev/components";
@@ -16,84 +17,91 @@ import { ref } from "vue";
 import CategoryEditingModal from "./components/CategoryEditingModal.vue";
 import CategoryListItem from "./components/CategoryListItem.vue";
 import { usePostCategory } from "./composables/use-post-category";
-import { convertTreeToCategories, resetCategoriesTreePriority } from "./utils";
+import { buildCategoryPositionRequest } from "./utils";
 
 const creationModal = ref(false);
 
-const { categories, categoriesTree, isLoading, handleFetchCategories } =
-  usePostCategory();
+const {
+  categories,
+  categoriesTree,
+  previousCategoriesTree,
+  isLoading,
+  handleFetchCategories,
+  setCategoriesTree,
+} = usePostCategory();
 
-const batchUpdating = ref(false);
+const positionUpdating = ref(false);
 
-async function handleUpdateInBatch() {
-  const categoriesTreeToUpdate = resetCategoriesTreePriority(
+async function handleUpdatePosition() {
+  if (positionUpdating.value) {
+    return;
+  }
+
+  const positionRequest = buildCategoryPositionRequest(
+    previousCategoriesTree.value,
     categoriesTree.value
   );
-  const categoriesToUpdate = convertTreeToCategories(categoriesTreeToUpdate);
-  try {
-    batchUpdating.value = true;
-    const promises = categoriesToUpdate.map((category) =>
-      coreApiClient.content.category.patchCategory({
-        name: category.metadata.name,
-        jsonPatchInner: [
-          {
-            op: "add",
-            path: "/spec/children",
-            value: category.spec.children || [],
-          },
-          {
-            op: "add",
-            path: "/spec/priority",
-            value: category.spec.priority || 0,
-          },
-        ],
-      })
-    );
-    await Promise.all(promises);
-  } catch (e) {
-    console.error("Failed to update categories", e);
-  } finally {
+  if (!positionRequest) {
     await handleFetchCategories();
-    batchUpdating.value = false;
+    return;
+  }
+
+  try {
+    positionUpdating.value = true;
+    const { data } =
+      await consoleApiClient.content.category.updateCategoryPosition({
+        name: positionRequest.name,
+        categoryPositionRequest: {
+          parentName: positionRequest.parentName,
+          beforeName: positionRequest.beforeName,
+        },
+      });
+    setCategoriesTree(data);
+  } catch (e) {
+    console.error("Failed to update category position", e);
+    await handleFetchCategories();
+  } finally {
+    positionUpdating.value = false;
   }
 }
 </script>
 <template>
   <CategoryEditingModal v-if="creationModal" @close="creationModal = false" />
-  <VPageHeader :title="$t('core.post_category.title')">
-    <template #icon>
-      <IconBookRead />
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.post_category.title')">
+        <template #icon>
+          <IconBookRead />
+        </template>
+
+        <template #actions>
+          <VButton
+            v-permission="['system:posts:manage']"
+            color="primary"
+            @click="creationModal = true"
+          >
+            <template #icon>
+              <IconAddCircle />
+            </template>
+            {{ $t("core.common.buttons.new") }}
+          </VButton>
+        </template>
+      </VPageHeader>
     </template>
 
-    <template #actions>
-      <VButton
-        v-permission="['system:posts:manage']"
-        type="secondary"
-        @click="creationModal = true"
-      >
-        <template #icon>
-          <IconAddCircle />
-        </template>
-        {{ $t("core.common.buttons.new") }}
-      </VButton>
-    </template>
-  </VPageHeader>
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
-      <template #header>
-        <div class="block w-full bg-gray-50 px-4 py-3">
-          <div
-            class="relative flex flex-col items-start sm:flex-row sm:items-center"
-          >
-            <div class="flex w-full flex-1 sm:w-auto">
-              <span class="text-base font-medium">
-                {{
-                  $t("core.post_category.header.title", {
-                    count: categories?.length || 0,
-                  })
-                }}
-              </span>
-            </div>
+    <VCard flush>
+      <template #toolbar>
+        <div
+          class="relative flex flex-col items-start sm:flex-row! sm:items-center!"
+        >
+          <div class="flex w-full flex-1 sm:w-auto!">
+            <span class="text-base font-medium">
+              {{
+                $t("core.post_category.header.title", {
+                  count: categories?.length || 0,
+                })
+              }}
+            </span>
           </div>
         </div>
       </template>
@@ -105,18 +113,18 @@ async function handleUpdateInBatch() {
         >
           <template #actions>
             <VSpace>
-              <VButton @click="handleFetchCategories">
-                {{ $t("core.common.buttons.refresh") }}
-              </VButton>
               <VButton
                 v-permission="['system:posts:manage']"
-                type="secondary"
+                color="primary"
                 @click="creationModal = true"
               >
                 <template #icon>
                   <IconAddCircle />
                 </template>
                 {{ $t("core.common.buttons.new") }}
+              </VButton>
+              <VButton @click="handleFetchCategories()">
+                {{ $t("core.common.buttons.refresh") }}
               </VButton>
             </VSpace>
           </template>
@@ -126,29 +134,32 @@ async function handleUpdateInBatch() {
         <Draggable
           v-model="categoriesTree"
           :class="{
-            'cursor-progress opacity-60': batchUpdating,
+            'cursor-progress opacity-60': positionUpdating,
           }"
-          :disable-drag="batchUpdating"
+          :disable-drag="positionUpdating"
           trigger-class="drag-element"
           :indent="40"
-          @after-drop="handleUpdateInBatch"
+          @after-drop="handleUpdatePosition"
         >
-          <template #default="{ node, stat }">
-            <CategoryListItem
-              :category-tree-node="node"
-              :is-child-level="stat.level > 1"
-            />
+          <template #default="{ node }">
+            <CategoryListItem :category-tree-node="node" />
           </template>
         </Draggable>
       </Transition>
     </VCard>
-  </div>
+  </VPageShell>
 </template>
 <style scoped>
+@reference "../../../../../src/styles/tailwind.css";
+
 :deep(.vtlist-inner) {
-  @apply divide-y divide-gray-100;
+  @apply divide-border divide-y;
 }
 :deep(.he-tree-drag-placeholder) {
+  box-sizing: border-box;
   height: 60px;
+  width: 100%;
+  border: 1px dashed var(--ui-color-primary);
+  background: color-mix(in oklab, var(--ui-color-primary) 12%, transparent);
 }
 </style>

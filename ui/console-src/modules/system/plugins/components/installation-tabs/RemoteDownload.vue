@@ -1,12 +1,10 @@
 <script lang="ts" setup>
-import { submitForm } from "@formkit/core";
 import type { Plugin } from "@halo-dev/api-client";
 import { consoleApiClient } from "@halo-dev/api-client";
-import { Dialog, Toast, VButton } from "@halo-dev/components";
+import { Dialog, Toast, VAlert, VButton } from "@halo-dev/components";
 import { useQueryClient } from "@tanstack/vue-query";
-import { useRouteQuery } from "@vueuse/router";
 import type { Ref } from "vue";
-import { inject, nextTick, onMounted, ref } from "vue";
+import { inject, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { PLUGIN_ALREADY_EXISTS_TYPE } from "../../constants";
 import type { PluginInstallationErrorResponse } from "../../types";
@@ -63,7 +61,6 @@ const handleDownloadPlugin = async () => {
 
     console.error("Failed to download plugin", error);
   } finally {
-    routeRemoteDownloadUrl.value = null;
     downloading.value = false;
   }
 };
@@ -74,8 +71,6 @@ const handleShowActiveModalAfterInstall = (plugin: Plugin) => {
     description: t(
       "core.plugin.upload_modal.operations.active_after_install.description"
     ),
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       try {
         await consoleApiClient.plugin.plugin.changePluginRunningState({
@@ -103,8 +98,6 @@ const handleCatchExistsException = async (
     description: t(
       "core.plugin.upload_modal.operations.existed_during_installation.description"
     ),
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       await consoleApiClient.plugin.plugin.upgradePluginFromUri({
         name: error.pluginName,
@@ -119,23 +112,33 @@ const handleCatchExistsException = async (
     },
   });
 };
-
-// handle remote download url from route
-const routeRemoteDownloadUrl = useRouteQuery<string | null>(
-  "remote-download-url"
-);
-
-onMounted(() => {
-  if (routeRemoteDownloadUrl.value) {
-    remoteDownloadUrl.value = routeRemoteDownloadUrl.value;
-    nextTick(() => {
-      submitForm("plugin-remote-download-form");
-    });
-  }
-});
 </script>
 
 <template>
+  <div class="mb-4">
+    <VAlert
+      color="warning"
+      :title="$t('core.common.text.warning')"
+      :closable="false"
+    >
+      <template #description>
+        <i18n-t
+          keypath="core.plugin.upload_modal.security_alert.description"
+          tag="p"
+        >
+          <template #url>
+            <a
+              href="https://www.halo.run/store/apps"
+              target="_blank"
+              class="hover:text-foreground rounded-xs underline-offset-2 hover:underline"
+            >
+              {{ $t("core.common.text.official_app_store") }}
+            </a>
+          </template>
+        </i18n-t>
+      </template>
+    </VAlert>
+  </div>
   <FormKit
     id="plugin-remote-download-form"
     name="plugin-remote-download-form"
@@ -154,7 +157,7 @@ onMounted(() => {
   <div class="pt-5">
     <VButton
       :loading="downloading"
-      type="secondary"
+      color="primary"
       @click="$formkit.submit('plugin-remote-download-form')"
     >
       {{ $t("core.common.buttons.download") }}

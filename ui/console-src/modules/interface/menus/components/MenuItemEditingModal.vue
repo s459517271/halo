@@ -1,21 +1,42 @@
 <script lang="ts" setup>
-import SubmitButton from "@/components/button/SubmitButton.vue";
-import AnnotationsForm from "@/components/form/AnnotationsForm.vue";
-import { setFocus } from "@/formkit/utils/focus";
-import type { Menu, MenuItem, Ref } from "@halo-dev/api-client";
-import { coreApiClient } from "@halo-dev/api-client";
+import { createInput } from "@formkit/vue";
+import type {
+  Menu,
+  MenuItem,
+  MenuItemSpecRouteRefEnum,
+  MenuItemTreeNode,
+  Ref,
+} from "@halo-dev/api-client";
+import {
+  consoleApiClient,
+  coreApiClient,
+  MenuItemSpecRouteRefEnum as RouteRef,
+} from "@halo-dev/api-client";
 import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
-import { cloneDeep } from "lodash-es";
-import { computed, nextTick, onMounted, ref } from "vue";
+import { cloneDeep } from "es-toolkit";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import SubmitButton from "@/components/button/SubmitButton.vue";
+import type AnnotationsForm from "@/components/form/AnnotationsForm.vue";
+import { setFocus } from "@/formkit/utils/focus";
+import { buildMenuItemParentMovePosition } from "../utils";
+import MenuItemParentSelect from "./MenuItemParentSelect.vue";
+
+const menuItemParentSelectInput = createInput<string>(MenuItemParentSelect, {
+  type: "input",
+  props: ["menuItemTree", "excludedNames"],
+  forceTypeProp: "text",
+});
 
 const props = withDefaults(
   defineProps<{
     menu: Menu;
+    menuItemTree?: MenuItemTreeNode[];
     parentMenuItem?: MenuItem;
     menuItem?: MenuItem;
   }>(),
   {
+    menuItemTree: () => [],
     parentMenuItem: undefined,
     menuItem: undefined,
   }
@@ -23,28 +44,34 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (event: "close"): void;
-  (event: "saved", menuItem: MenuItem): void;
+  (event: "saved", menuItem: MenuItem, menuItemTree?: MenuItemTreeNode[]): void;
 }>();
 
 const { t } = useI18n();
 
 const modal = ref<InstanceType<typeof VModal> | null>(null);
 const selectedParentMenuItem = ref<string>("");
-const formState = ref<MenuItem>({
-  spec: {
-    displayName: "",
-    href: "",
-    target: "_self",
-    children: [],
-    priority: 0,
-  },
-  apiVersion: "v1alpha1",
-  kind: "MenuItem",
-  metadata: {
-    name: "",
-    generateName: "menu-item-",
-  },
-});
+const originalParentMenuItem = ref<string>("");
+const formState = ref<MenuItem>(
+  props.menuItem
+    ? cloneDeep(props.menuItem)
+    : {
+        spec: {
+          // Undefined allows a route default; an empty string preserves deliberate clearing.
+          displayName: undefined,
+          href: "",
+          target: "_self",
+          menuName: props.menu.metadata.name,
+          priority: 0,
+        },
+        apiVersion: "v1alpha1",
+        kind: "MenuItem",
+        metadata: {
+          name: "",
+          generateName: "menu-item-",
+        },
+      }
+);
 const saving = ref(false);
 
 const isUpdateMode = !!props.menuItem;
@@ -56,8 +83,7 @@ const modalTitle = props.menuItem
 const annotationsFormRef = ref<InstanceType<typeof AnnotationsForm>>();
 
 const handleSaveMenuItem = async () => {
-  annotationsFormRef.value?.handleSubmit();
-  await nextTick();
+  await annotationsFormRef.value?.handleSubmit();
 
   const { customAnnotations, annotations, customFormInvalid, specFormInvalid } =
     annotationsFormRef.value || {};
@@ -65,60 +91,58 @@ const handleSaveMenuItem = async () => {
     return;
   }
 
-  formState.value.metadata.annotations = {
+  const menuItem = cloneDeep(normalizedMenuItem.value);
+  menuItem.metadata.annotations = {
     ...annotations,
     ...customAnnotations,
   };
 
   try {
     saving.value = true;
-
-    const menuItemRef = menuItemRefs.find(
-      (ref) => ref.ref?.kind === selectedRefKind.value
-    );
-
-    if (menuItemRef?.ref) {
-      formState.value.spec.targetRef = {
-        ...menuItemRef.ref,
-        name: selectedRefName.value,
-      };
-      formState.value.spec.displayName = undefined;
-      formState.value.spec.href = undefined;
+    menuItem.spec.menuName = props.menu.metadata.name;
+    if (!isUpdateMode) {
+      menuItem.spec.parent = selectedParentMenuItem.value || undefined;
+      menuItem.spec.priority = siblingCount.value;
     }
 
     if (isUpdateMode) {
       const { data } = await coreApiClient.menuItem.updateMenuItem({
         name: formState.value.metadata.name,
-        menuItem: formState.value,
+        menuItem,
       });
 
-      emit("saved", data);
+      const positionRequest = buildMenuItemParentMovePosition(
+        formState.value.metadata.name,
+        originalParentMenuItem.value,
+        selectedParentMenuItem.value
+      );
+
+      if (positionRequest) {
+        try {
+          const { data: menuItemTree } =
+            await consoleApiClient.menuItem.updateMenuItemPosition({
+              name: positionRequest.name,
+              menuItemPositionRequest: {
+                menuName: props.menu.metadata.name,
+                parentName: positionRequest.parentName,
+                beforeName: positionRequest.beforeName,
+              },
+            });
+
+          emit("saved", data, menuItemTree);
+        } catch (e) {
+          console.error("Failed to update menu item parent", e);
+          emit("saved", data);
+          Toast.error(t("core.common.toast.save_failed_and_retry"));
+          return;
+        }
+      } else {
+        emit("saved", data);
+      }
     } else {
       const { data } = await coreApiClient.menuItem.createMenuItem({
-        menuItem: formState.value,
+        menuItem,
       });
-
-      // if parent menu item is selected, add the new menu item to the parent menu item
-      if (selectedParentMenuItem.value) {
-        const { data: parentMenuItem } =
-          await coreApiClient.menuItem.getMenuItem({
-            name: selectedParentMenuItem.value,
-          });
-
-        await coreApiClient.menuItem.patchMenuItem({
-          name: selectedParentMenuItem.value,
-          jsonPatchInner: [
-            {
-              op: "add",
-              path: "/spec/children",
-              value: [
-                ...(parentMenuItem.spec.children || []),
-                data.metadata.name,
-              ],
-            },
-          ],
-        });
-      }
 
       emit("saved", data);
     }
@@ -134,12 +158,14 @@ const handleSaveMenuItem = async () => {
 };
 
 interface MenuItemRef {
+  value: string;
   label: string;
   inputType?: string;
   ref?: Ref;
+  routeRef?: MenuItemSpecRouteRefEnum;
 }
 
-const baseRef: Ref = {
+const baseRef: Omit<Ref, "kind"> = {
   group: "content.halo.run",
   version: "v1alpha1",
   name: "",
@@ -147,11 +173,32 @@ const baseRef: Ref = {
 
 const menuItemRefs: MenuItemRef[] = [
   {
+    value: "custom",
     label: t(
       "core.menu.menu_item_editing_modal.fields.ref_kind.options.custom"
     ),
   },
   {
+    value: RouteRef.Archives,
+    label: t(
+      "core.menu.menu_item_editing_modal.fields.ref_kind.options.archives"
+    ),
+    routeRef: RouteRef.Archives,
+  },
+  {
+    value: RouteRef.Categories,
+    label: t(
+      "core.menu.menu_item_editing_modal.fields.ref_kind.options.categories"
+    ),
+    routeRef: RouteRef.Categories,
+  },
+  {
+    value: RouteRef.Tags,
+    label: t("core.menu.menu_item_editing_modal.fields.ref_kind.options.tags"),
+    routeRef: RouteRef.Tags,
+  },
+  {
+    value: "Post",
     label: t("core.menu.menu_item_editing_modal.fields.ref_kind.options.post"),
     inputType: "postSelect",
     ref: {
@@ -160,6 +207,7 @@ const menuItemRefs: MenuItemRef[] = [
     },
   },
   {
+    value: "SinglePage",
     label: t(
       "core.menu.menu_item_editing_modal.fields.ref_kind.options.single_page"
     ),
@@ -170,6 +218,7 @@ const menuItemRefs: MenuItemRef[] = [
     },
   },
   {
+    value: "Category",
     label: t(
       "core.menu.menu_item_editing_modal.fields.ref_kind.options.category"
     ),
@@ -180,6 +229,7 @@ const menuItemRefs: MenuItemRef[] = [
     },
   },
   {
+    value: "Tag",
     label: t("core.menu.menu_item_editing_modal.fields.ref_kind.options.tag"),
     inputType: "tagSelect",
     ref: {
@@ -189,46 +239,126 @@ const menuItemRefs: MenuItemRef[] = [
   },
 ];
 
-const menuItemRefsMap = menuItemRefs.map((menuItemRef) => {
-  return {
-    label: menuItemRef.label,
-    value: menuItemRef.ref?.kind,
-  };
-});
+const originalTargetRef = props.menuItem?.spec.targetRef;
+const originalResourceSource = menuItemRefs.find(
+  ({ ref }) =>
+    ref &&
+    originalTargetRef &&
+    ref.group === originalTargetRef.group &&
+    ref.version === originalTargetRef.version &&
+    ref.kind === originalTargetRef.kind
+);
+const isResourceRefLocked = !!originalTargetRef && !originalResourceSource;
+const menuItemRefsMap = isResourceRefLocked
+  ? [
+      {
+        value: "unsupported",
+        label: `${originalTargetRef.group}/${originalTargetRef.version}/${originalTargetRef.kind}`,
+      },
+    ]
+  : menuItemRefs.map(({ label, value }) => ({ label, value }));
 
-const selectedRef = computed(() => {
-  return menuItemRefs.find(
-    (menuItemRef) => menuItemRef.ref?.kind === selectedRefKind.value
-  );
-});
+const selectedSource = computed(() =>
+  menuItemRefs.find(
+    (menuItemRef) => menuItemRef.value === selectedSourceValue.value
+  )
+);
 
-const selectedRefKind = ref<string>();
-const selectedRefName = ref<string>("");
+const selectedSourceValue = ref(
+  isResourceRefLocked
+    ? "unsupported"
+    : originalResourceSource?.value || props.menuItem?.spec.routeRef || "custom"
+);
+const selectedRefName = ref(originalTargetRef?.name || "");
+const isCustomSource = computed(() => selectedSourceValue.value === "custom");
+const isRouteSource = computed(() => !!selectedSource.value?.routeRef);
 
-const onMenuItemSourceChange = () => {
-  selectedRefName.value = "";
-};
+if (originalResourceSource) {
+  formState.value.spec.displayName = props.menuItem?.status?.displayName;
+}
+if (
+  !isResourceRefLocked &&
+  (originalResourceSource || props.menuItem?.spec.routeRef)
+) {
+  formState.value.spec.href = props.menuItem?.status?.href;
+}
 
-onMounted(() => {
-  if (props.menuItem) {
-    formState.value = cloneDeep(props.menuItem);
-
-    // Set Ref related
-    const { targetRef } = formState.value.spec;
-
-    if (targetRef) {
-      selectedRefName.value = targetRef.name;
-      selectedRefKind.value = targetRef.kind as string;
+const normalizedMenuItem = computed<MenuItem>(() => {
+  const spec = { ...formState.value.spec };
+  const source = selectedSource.value;
+  if (source) {
+    spec.targetRef = undefined;
+    spec.routeRef = undefined;
+    if (source.ref) {
+      spec.targetRef = { ...source.ref, name: selectedRefName.value };
+      spec.displayName = undefined;
+      spec.href = undefined;
+    } else if (source.routeRef) {
+      spec.routeRef = source.routeRef;
+      spec.href = undefined;
     }
   }
+  return { ...formState.value, spec };
+});
 
-  selectedParentMenuItem.value = props.parentMenuItem?.metadata.name || "";
+const excludedParentNames = computed(() => {
+  return props.menuItem?.metadata.name ? [props.menuItem.metadata.name] : [];
+});
+
+const siblingCount = computed(() => {
+  if (!selectedParentMenuItem.value) {
+    return props.menuItemTree.length;
+  }
+  const parent = findMenuItemTreeNode(
+    props.menuItemTree,
+    selectedParentMenuItem.value
+  );
+  return parent?.children.length || 0;
+});
+
+function findMenuItemTreeNode(
+  nodes: MenuItemTreeNode[],
+  name: string
+): MenuItemTreeNode | undefined {
+  for (const node of nodes) {
+    if (node.menuItem.metadata.name === name) {
+      return node;
+    }
+    const child = findMenuItemTreeNode(node.children, name);
+    if (child) {
+      return child;
+    }
+  }
+}
+
+watch(
+  selectedSourceValue,
+  () => {
+    selectedRefName.value = "";
+    const source = selectedSource.value;
+    if (source?.routeRef) {
+      formState.value.spec.displayName ??= source.label;
+    }
+  },
+  { flush: "sync" }
+);
+
+onMounted(() => {
+  selectedParentMenuItem.value =
+    props.parentMenuItem?.metadata.name || props.menuItem?.spec.parent || "";
+  originalParentMenuItem.value = props.menuItem?.spec.parent || "";
 
   setFocus("displayNameInput");
 });
 </script>
 <template>
-  <VModal ref="modal" :width="700" :title="modalTitle" @close="emit('close')">
+  <VModal
+    ref="modal"
+    :width="700"
+    :title="modalTitle"
+    :centered="false"
+    @close="emit('close')"
+  >
     <FormKit
       id="menuitem-form"
       name="menuitem-form"
@@ -238,43 +368,39 @@ onMounted(() => {
       @submit="handleSaveMenuItem"
     >
       <div>
-        <div class="md:grid md:grid-cols-4 md:gap-6">
+        <div class="md:grid! md:grid-cols-4 md:gap-6">
           <div class="md:col-span-1">
             <div class="sticky top-0">
-              <span class="text-base font-medium text-gray-900">
+              <span class="text-foreground text-base font-medium">
                 {{ $t("core.menu.menu_item_editing_modal.groups.general") }}
               </span>
             </div>
           </div>
-          <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+          <div
+            class="formkit-stack divide-border mt-5 divide-y md:col-span-3 md:mt-0!"
+          >
             <FormKit
-              v-if="!isUpdateMode"
               v-model="selectedParentMenuItem"
               :label="
                 $t('core.menu.menu_item_editing_modal.fields.parent.label')
               "
-              :placeholder="
-                $t(
-                  'core.menu.menu_item_editing_modal.fields.parent.placeholder'
-                )
-              "
-              type="menuItemSelect"
-              :menu-items="menu.spec.menuItems || []"
+              :type="menuItemParentSelectInput"
+              :menu-item-tree="props.menuItemTree"
+              :excluded-names="excludedParentNames"
             />
 
             <FormKit
-              v-model="selectedRefKind"
+              v-model="selectedSourceValue"
               :options="menuItemRefsMap"
-              :disabled="isUpdateMode"
+              :disabled="isResourceRefLocked"
               :label="
                 $t('core.menu.menu_item_editing_modal.fields.ref_kind.label')
               "
               type="select"
-              @change="onMenuItemSourceChange"
             />
 
             <FormKit
-              v-if="!selectedRefKind"
+              v-if="isCustomSource || isRouteSource"
               id="displayNameInput"
               v-model="formState.spec.displayName"
               :label="
@@ -284,11 +410,11 @@ onMounted(() => {
               "
               type="text"
               name="displayName"
-              validation="required|length:0,100"
+              validation="required:trim|length:0,100"
             />
 
             <FormKit
-              v-if="!selectedRefKind"
+              v-if="isCustomSource"
               v-model="formState.spec.href"
               :label="$t('core.menu.menu_item_editing_modal.fields.href.label')"
               type="text"
@@ -297,18 +423,20 @@ onMounted(() => {
             />
 
             <FormKit
-              v-if="selectedRef?.ref"
-              :id="selectedRef.inputType"
-              :key="selectedRef.inputType"
+              v-if="selectedSource?.ref"
+              :id="selectedSource.inputType"
+              :key="selectedSource.inputType"
               v-model="selectedRefName"
               :placeholder="
                 $t(
                   'core.menu.menu_item_editing_modal.fields.ref_kind.placeholder',
-                  { label: selectedRef.label }
+                  {
+                    label: selectedSource.label,
+                  }
                 )
               "
-              :label="selectedRef.label"
-              :type="selectedRef.inputType"
+              :label="selectedSource.label"
+              :type="selectedSource.inputType as any"
               validation="required"
             />
 
@@ -352,23 +480,24 @@ onMounted(() => {
     </FormKit>
 
     <div class="py-5">
-      <div class="border-t border-gray-200"></div>
+      <div class="border-border border-t"></div>
     </div>
 
-    <div class="md:grid md:grid-cols-4 md:gap-6">
+    <div class="md:grid! md:grid-cols-4 md:gap-6">
       <div class="md:col-span-1">
         <div class="sticky top-0">
-          <span class="text-base font-medium text-gray-900">
+          <span class="text-foreground text-base font-medium">
             {{ $t("core.menu.menu_item_editing_modal.groups.annotations") }}
           </span>
         </div>
       </div>
-      <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+      <div class="divide-border mt-5 divide-y md:col-span-3 md:mt-0!">
         <AnnotationsForm
           :key="formState.metadata.name"
           ref="annotationsFormRef"
           :value="formState.metadata.annotations"
           kind="MenuItem"
+          :form-data="normalizedMenuItem"
           group=""
         />
       </div>
@@ -378,13 +507,13 @@ onMounted(() => {
       <VSpace>
         <SubmitButton
           :loading="saving"
-          type="secondary"
+          color="primary"
           :text="$t('core.common.buttons.submit')"
           @submit="$formkit.submit('menuitem-form')"
         >
         </SubmitButton>
         <VButton @click="modal?.close()">
-          {{ $t("core.common.buttons.cancel_and_shortcut") }}
+          {{ $t("core.common.buttons.cancel") }}
         </VButton>
       </VSpace>
     </template>

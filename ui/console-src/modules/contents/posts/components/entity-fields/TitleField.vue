@@ -1,15 +1,13 @@
 <script lang="ts" setup>
-import { postLabels } from "@/constants/labels";
-import SubjectQueryCommentListModal from "@console/modules/contents/comments/components/SubjectQueryCommentListModal.vue";
 import type { ListedPost } from "@halo-dev/api-client";
 import {
   IconExternalLinkLine,
   VEntityField,
   VSpace,
-  VStatusDot,
 } from "@halo-dev/components";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { postLabels } from "@/constants/labels";
 import PostTag from "../../tags/components/PostTag.vue";
 
 const props = withDefaults(
@@ -60,33 +58,21 @@ const commentText = computed(() => {
     max-width="30rem"
   >
     <template #extra>
-      <VSpace>
-        <RouterLink
-          v-if="post.post.status?.inProgress"
-          v-tooltip="$t('core.common.tooltips.unpublished_content_tip')"
-          :to="{
-            name: 'PostEditor',
-            query: { name: post.post.metadata.name },
-          }"
-          class="flex items-center"
-        >
-          <VStatusDot state="success" animate />
-        </RouterLink>
-        <a
-          target="_blank"
-          :href="externalUrl"
-          class="hidden text-gray-600 transition-all hover:text-gray-900 group-hover:inline-block"
-        >
-          <IconExternalLinkLine class="h-3.5 w-3.5" />
-        </a>
-      </VSpace>
+      <a
+        target="_blank"
+        :href="externalUrl"
+        :aria-label="$t('core.common.buttons.open_in_new_window')"
+        class="focus-visible:ring-ring text-foreground-muted hover:text-foreground rounded-sm opacity-0 transition-all group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden"
+      >
+        <IconExternalLinkLine aria-hidden="true" class="h-3.5 w-3.5" />
+      </a>
     </template>
     <template #description>
       <div class="flex flex-col gap-1.5">
-        <VSpace class="flex-wrap !gap-y-1">
+        <VSpace wrap :spacing="[10, 4]">
           <p
             v-if="post.categories.length"
-            class="inline-flex flex-wrap gap-1 text-xs text-gray-500"
+            class="text-foreground-muted inline-flex flex-wrap gap-1 text-xs"
           >
             {{ $t("core.post.list.fields.categories") }}
             <a
@@ -95,29 +81,33 @@ const commentText = computed(() => {
               :href="category.status?.permalink"
               :title="category.status?.permalink"
               target="_blank"
-              class="cursor-pointer hover:text-gray-900"
+              class="hover:text-foreground cursor-pointer rounded-xs"
             >
               {{ category.spec.displayName }}
             </a>
           </p>
-          <span class="text-xs text-gray-500">
+          <span class="text-foreground-muted text-xs">
             {{
               $t("core.post.list.fields.visits", {
                 visits: post.stats.visit,
               })
             }}
           </span>
-          <span
-            class="cursor-pointer text-xs text-gray-500 hover:text-gray-900 hover:underline"
+          <button
+            type="button"
+            class="text-foreground-muted hover:text-foreground cursor-pointer rounded-xs text-xs hover:underline"
             @click="commentListVisible = true"
           >
             {{ commentText }}
-          </span>
-          <span v-if="post.post.spec.pinned" class="text-xs text-gray-500">
+          </button>
+          <span
+            v-if="post.post.spec.pinned"
+            class="text-foreground-muted text-xs"
+          >
             {{ $t("core.post.list.fields.pinned") }}
           </span>
         </VSpace>
-        <VSpace v-if="post.tags.length" class="flex-wrap">
+        <VSpace v-if="post.tags.length" wrap>
           <PostTag
             v-for="(tag, tagIndex) in post.tags"
             :key="tagIndex"

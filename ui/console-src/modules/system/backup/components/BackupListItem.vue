@@ -1,6 +1,4 @@
 <script lang="ts" setup>
-import EntityDropdownItems from "@/components/entity/EntityDropdownItems.vue";
-import { formatDatetime, relativeTimeTo } from "@/utils/date";
 import { useOperationItemExtensionPoint } from "@console/composables/use-operation-extension-points";
 import type { Backup } from "@halo-dev/api-client";
 import { coreApiClient } from "@halo-dev/api-client";
@@ -12,12 +10,14 @@ import {
   VEntityField,
   VSpace,
   VStatusDot,
+  type StatusDotColor,
 } from "@halo-dev/components";
-import type { OperationItem } from "@halo-dev/console-shared";
+import { utils, type OperationItem } from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
 import prettyBytes from "pretty-bytes";
 import { computed, markRaw, toRefs } from "vue";
 import { useI18n } from "vue-i18n";
+import EntityDropdownItems from "@/components/entity/EntityDropdownItems.vue";
 
 const queryClient = useQueryClient();
 const { t } = useI18n();
@@ -36,7 +36,7 @@ const { backup } = toRefs(props);
 
 type Phase = {
   text: string;
-  state: "default" | "warning" | "success" | "error";
+  color: StatusDotColor;
   animate: boolean;
   value: "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
 };
@@ -44,25 +44,25 @@ type Phase = {
 const phases: Phase[] = [
   {
     text: t("core.backup.list.phases.pending"),
-    state: "default",
+    color: "neutral",
     animate: false,
     value: "PENDING",
   },
   {
     text: t("core.backup.list.phases.running"),
-    state: "warning",
+    color: "warning",
     animate: true,
     value: "RUNNING",
   },
   {
     text: t("core.backup.list.phases.succeeded"),
-    state: "success",
+    color: "success",
     animate: false,
     value: "SUCCEEDED",
   },
   {
     text: t("core.backup.list.phases.failed"),
-    state: "error",
+    color: "danger",
     animate: false,
     value: "FAILED",
   },
@@ -92,8 +92,6 @@ function handleDelete() {
     title: t("core.backup.operations.delete.title"),
     description: t("core.backup.operations.delete.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     async onConfirm() {
       await coreApiClient.migration.backup.deleteBackup({
         name: props.backup.metadata.name,
@@ -106,7 +104,7 @@ function handleDelete() {
   });
 }
 
-const { operationItems } = useOperationItemExtensionPoint<Backup>(
+const { data: operationItems } = useOperationItemExtensionPoint<Backup>(
   "backup:list-item:operation:create",
   backup,
   computed((): OperationItem<Backup>[] => [
@@ -139,11 +137,11 @@ const { operationItems } = useOperationItemExtensionPoint<Backup>(
         :description="backup.status?.filename"
       >
         <template v-if="backup.status?.filename" #description>
-          <VSpace class="flex-wrap">
-            <span class="text-xs text-gray-500">
+          <VSpace wrap>
+            <span class="text-foreground-muted text-xs">
               {{ backup.status?.filename }}
             </span>
-            <span class="text-xs text-gray-500">
+            <span class="text-foreground-muted text-xs">
               {{ prettyBytes(backup.status?.size || 0) }}
             </span>
           </VSpace>
@@ -155,7 +153,7 @@ const { operationItems } = useOperationItemExtensionPoint<Backup>(
         <template #description>
           <VStatusDot
             v-tooltip="{ content: getFailureMessage }"
-            :state="getPhase.state"
+            :color="getPhase.color"
             :text="getPhase.text"
             :animate="getPhase.animate"
           />
@@ -164,8 +162,8 @@ const { operationItems } = useOperationItemExtensionPoint<Backup>(
       <VEntityField v-if="backup.metadata.deletionTimestamp">
         <template #description>
           <VStatusDot
-            v-tooltip="$t('core.common.status.deleting')"
-            state="warning"
+            :label="$t('core.common.status.deleting')"
+            color="warning"
             animate
           />
         </template>
@@ -174,10 +172,10 @@ const { operationItems } = useOperationItemExtensionPoint<Backup>(
         v-if="backup.spec?.expiresAt && backup.status?.phase === 'SUCCEEDED'"
       >
         <template #description>
-          <span class="truncate text-xs tabular-nums text-gray-500">
+          <span class="text-foreground-muted truncate text-xs tabular-nums">
             {{
               $t("core.backup.list.fields.expiresAt", {
-                expiresAt: relativeTimeTo(backup.spec?.expiresAt),
+                expiresAt: utils.date.timeAgo(backup.spec?.expiresAt),
               })
             }}
           </span>
@@ -185,15 +183,18 @@ const { operationItems } = useOperationItemExtensionPoint<Backup>(
       </VEntityField>
       <VEntityField v-if="backup.metadata.creationTimestamp">
         <template #description>
-          <span class="truncate text-xs tabular-nums text-gray-500">
-            {{ formatDatetime(backup.metadata.creationTimestamp) }}
+          <span class="text-foreground-muted truncate text-xs tabular-nums">
+            {{ utils.date.format(backup.metadata.creationTimestamp) }}
           </span>
         </template>
       </VEntityField>
       <slot name="end"></slot>
     </template>
     <template v-if="showOperations" #dropdownItems>
-      <EntityDropdownItems :dropdown-items="operationItems" :item="backup" />
+      <EntityDropdownItems
+        :dropdown-items="operationItems || []"
+        :item="backup"
+      />
     </template>
   </VEntity>
 </template>

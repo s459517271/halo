@@ -1,16 +1,9 @@
-/// <reference types="vite/client" />
+/// <reference types="vite-plus/client" />
 
 export {};
 
 import type { Component } from "vue";
 import type { CoreMenuGroupId } from "./src/types/menus";
-
-declare module "*.vue" {
-  import type { DefineComponent } from "vue";
-  // eslint-disable-next-line
-  const component: DefineComponent<{}, {}, any>;
-  export default component;
-}
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -24,6 +17,12 @@ declare module "vue-router" {
       icon?: Component;
       priority: number;
       mobile?: boolean;
+      /**
+       * Expands the submenu only from its toggle button. When enabled, clicking
+       * the item navigates without toggling, and the item's own route does not
+       * expand it. A child route still expands it.
+       */
+      manualExpand?: boolean;
     };
   }
 }

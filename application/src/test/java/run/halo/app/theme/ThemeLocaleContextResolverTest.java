@@ -17,6 +17,7 @@ import static run.halo.app.theme.ThemeLocaleContextResolver.TIME_ZONE_COOKIE_NAM
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
+import run.halo.app.localization.LocalizationContext;
+import run.halo.app.localization.LocalizationScope;
 
 /**
  * Test for {@link ThemeLocaleContextResolver}.
@@ -37,13 +40,21 @@ class ThemeLocaleContextResolverTest {
     private final ThemeLocaleContextResolver resolver = new ThemeLocaleContextResolver();
 
     @Test
+    void contentLocaleTakesPrecedenceOverUiLanguageAndCookie() {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/?language=ja")
+                .cookie(new HttpCookie(LANGUAGE_COOKIE_NAME, "de"))
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "zh-CN"));
+        var context = new LocalizationContext(CHINA, ENGLISH, List.of(), LocalizationScope.PUBLIC_PAGE);
+        exchange.getAttributes().put(LocalizationContext.class.getName(), context);
+        assertThat(resolver.resolveLocaleContext(exchange).getLocale()).isEqualTo(ENGLISH);
+    }
+
+    @Test
     public void resolveTimeZone() {
         TimeZoneAwareLocaleContext localeContext =
-            (TimeZoneAwareLocaleContext) this.resolver.resolveLocaleContext(
-                exchangeTimeZone(CHINA));
+                (TimeZoneAwareLocaleContext) this.resolver.resolveLocaleContext(exchangeTimeZone(CHINA));
         assertThat(localeContext.getTimeZone()).isNotNull();
-        assertThat(localeContext.getTimeZone())
-            .isEqualTo(TimeZone.getTimeZone("America/Adak"));
+        assertThat(localeContext.getTimeZone()).isEqualTo(TimeZone.getTimeZone("America/Adak"));
         assertThat(localeContext.getLocale()).isNotNull();
         assertThat(localeContext.getLocale().getLanguage()).isEqualTo("en");
     }
@@ -51,66 +62,64 @@ class ThemeLocaleContextResolverTest {
     @Test
     public void resolve() {
         assertThat(this.resolver.resolveLocaleContext(exchange(CANADA)).getLocale())
-            .isEqualTo(CANADA);
+                .isEqualTo(CANADA);
         assertThat(this.resolver.resolveLocaleContext(exchange(US, CANADA)).getLocale())
-            .isEqualTo(US);
+                .isEqualTo(US);
     }
 
     @Test
     public void resolveFromParam() {
         assertThat(this.resolver.resolveLocaleContext(exchangeForParam("en")).getLocale())
-            .isEqualTo(ENGLISH);
+                .isEqualTo(ENGLISH);
         assertThat(this.resolver.resolveLocaleContext(exchangeForParam("zh")).getLocale())
-            .isEqualTo(CHINESE);
+                .isEqualTo(CHINESE);
         assertThat(this.resolver.resolveLocaleContext(exchangeForParam("zh-CN")).getLocale())
-            .isEqualTo(CHINA);
+                .isEqualTo(CHINA);
         assertThat(this.resolver.resolveLocaleContext(exchangeForParam("zh-cn")).getLocale())
-            .isEqualTo(CHINA);
+                .isEqualTo(CHINA);
     }
 
     @Test
     public void resolvePreferredSupported() {
         this.resolver.setSupportedLocales(Collections.singletonList(CANADA));
-        assertThat(this.resolver.resolveLocaleContext(exchange(US, CANADA)).getLocale()).isEqualTo(
-            CANADA);
+        assertThat(this.resolver.resolveLocaleContext(exchange(US, CANADA)).getLocale())
+                .isEqualTo(CANADA);
     }
 
     @Test
     public void resolvePreferredNotSupported() {
         this.resolver.setSupportedLocales(Collections.singletonList(CANADA));
-        assertThat(this.resolver.resolveLocaleContext(exchange(US, UK)).getLocale()).isEqualTo(US);
+        assertThat(this.resolver.resolveLocaleContext(exchange(US, UK)).getLocale())
+                .isEqualTo(US);
     }
 
     @Test
     public void resolvePreferredNotSupportedWithDefault() {
         this.resolver.setSupportedLocales(Arrays.asList(US, JAPAN));
         this.resolver.setDefaultLocale(JAPAN);
-        assertThat(this.resolver.resolveLocaleContext(exchange(KOREA)).getLocale()).isEqualTo(
-            JAPAN);
+        assertThat(this.resolver.resolveLocaleContext(exchange(KOREA)).getLocale())
+                .isEqualTo(JAPAN);
     }
 
     @Test
     public void resolvePreferredAgainstLanguageOnly() {
         this.resolver.setSupportedLocales(Collections.singletonList(ENGLISH));
-        assertThat(
-            this.resolver.resolveLocaleContext(exchange(GERMANY, US, UK)).getLocale()).isEqualTo(
-            ENGLISH);
+        assertThat(this.resolver.resolveLocaleContext(exchange(GERMANY, US, UK)).getLocale())
+                .isEqualTo(ENGLISH);
     }
 
     @Test
     public void resolvePreferredAgainstCountryIfPossible() {
         this.resolver.setSupportedLocales(Arrays.asList(ENGLISH, UK));
-        assertThat(
-            this.resolver.resolveLocaleContext(exchange(GERMANY, US, UK)).getLocale()).isEqualTo(
-            UK);
+        assertThat(this.resolver.resolveLocaleContext(exchange(GERMANY, US, UK)).getLocale())
+                .isEqualTo(UK);
     }
 
     @Test
     public void resolvePreferredAgainstLanguageWithMultipleSupportedLocales() {
         this.resolver.setSupportedLocales(Arrays.asList(GERMAN, US));
-        assertThat(
-            this.resolver.resolveLocaleContext(exchange(GERMANY, US, UK)).getLocale()).isEqualTo(
-            GERMAN);
+        assertThat(this.resolver.resolveLocaleContext(exchange(GERMANY, US, UK)).getLocale())
+                .isEqualTo(GERMAN);
     }
 
     @Test
@@ -131,8 +140,9 @@ class ThemeLocaleContextResolverTest {
 
     @Test
     public void resolveEmptyAcceptLanguageHeader() {
-        MockServerHttpRequest request =
-            MockServerHttpRequest.get("/").header(HttpHeaders.ACCEPT_LANGUAGE, "").build();
+        MockServerHttpRequest request = MockServerHttpRequest.get("/")
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "")
+                .build();
         MockServerWebExchange exchange = MockServerWebExchange.from(request);
         assertThat(this.resolver.resolveLocaleContext(exchange).getLocale()).isNull();
     }
@@ -141,16 +151,18 @@ class ThemeLocaleContextResolverTest {
     public void resolveEmptyAcceptLanguageHeaderWithDefault() {
         this.resolver.setDefaultLocale(US);
 
-        MockServerHttpRequest request =
-            MockServerHttpRequest.get("/").header(HttpHeaders.ACCEPT_LANGUAGE, "").build();
+        MockServerHttpRequest request = MockServerHttpRequest.get("/")
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "")
+                .build();
         MockServerWebExchange exchange = MockServerWebExchange.from(request);
         assertThat(this.resolver.resolveLocaleContext(exchange).getLocale()).isEqualTo(US);
     }
 
     @Test
     public void resolveInvalidAcceptLanguageHeader() {
-        MockServerHttpRequest request =
-            MockServerHttpRequest.get("/").header(HttpHeaders.ACCEPT_LANGUAGE, "en_US").build();
+        MockServerHttpRequest request = MockServerHttpRequest.get("/")
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en_US")
+                .build();
         MockServerWebExchange exchange = MockServerWebExchange.from(request);
         assertThat(this.resolver.resolveLocaleContext(exchange).getLocale()).isNull();
     }
@@ -159,8 +171,9 @@ class ThemeLocaleContextResolverTest {
     public void resolveInvalidAcceptLanguageHeaderWithDefault() {
         this.resolver.setDefaultLocale(US);
 
-        MockServerHttpRequest request =
-            MockServerHttpRequest.get("/").header(HttpHeaders.ACCEPT_LANGUAGE, "en_US").build();
+        MockServerHttpRequest request = MockServerHttpRequest.get("/")
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en_US")
+                .build();
         MockServerWebExchange exchange = MockServerWebExchange.from(request);
         assertThat(this.resolver.resolveLocaleContext(exchange).getLocale()).isEqualTo(US);
     }
@@ -180,27 +193,25 @@ class ThemeLocaleContextResolverTest {
     @Test
     void resolveUnderminedLocale() {
         var request = MockServerHttpRequest.get("/")
-            .header(HttpHeaders.ACCEPT_LANGUAGE, "und")
-            .build();
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "und")
+                .build();
         var exchange = MockServerWebExchange.from(request);
 
         assertThat(this.resolver.resolveLocaleContext(exchange).getLocale()).isNull();
     }
 
     private ServerWebExchange exchange(Locale... locales) {
-        return MockServerWebExchange.from(
-            MockServerHttpRequest.get("").acceptLanguageAsLocales(locales));
+        return MockServerWebExchange.from(MockServerHttpRequest.get("").acceptLanguageAsLocales(locales));
     }
 
     private ServerWebExchange exchangeTimeZone(Locale... locales) {
-        return MockServerWebExchange.from(
-            MockServerHttpRequest.get("").acceptLanguageAsLocales(locales)
+        return MockServerWebExchange.from(MockServerHttpRequest.get("")
+                .acceptLanguageAsLocales(locales)
                 .cookie(new HttpCookie(TIME_ZONE_COOKIE_NAME, "America/Adak"))
                 .cookie(new HttpCookie(LANGUAGE_COOKIE_NAME, "en")));
     }
 
     private ServerWebExchange exchangeForParam(String language) {
-        return MockServerWebExchange.from(
-            MockServerHttpRequest.get("/index?language=" + language));
+        return MockServerWebExchange.from(MockServerHttpRequest.get("/index?language=" + language));
     }
 }

@@ -1,10 +1,10 @@
 <script lang="ts" setup>
-import SubmitButton from "@/components/button/SubmitButton.vue";
 import type { ListedComment, ListedReply } from "@halo-dev/api-client";
 import { consoleApiClient } from "@halo-dev/api-client";
 import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
+import SubmitButton from "@/components/button/SubmitButton.vue";
 import CommentEditor from "./CommentEditor.vue";
 
 const { t } = useI18n();
@@ -29,6 +29,7 @@ const modal = ref<InstanceType<typeof VModal> | null>(null);
 const isSubmitting = ref(false);
 const characterCount = ref(0);
 const content = ref("");
+const hidden = ref(false);
 
 const handleSubmit = async () => {
   try {
@@ -40,6 +41,7 @@ const handleSubmit = async () => {
         raw: content.value,
         content: content.value,
         allowNotification: true,
+        hidden: hidden.value,
         quoteReply: props.reply?.reply.metadata.name,
       },
     });
@@ -73,19 +75,26 @@ function onUpdate(value: { content: string; characterCount: number }) {
   >
     <div>
       <CommentEditor :auto-focus="true" @update="onUpdate" />
+      <FormKit
+        v-model="hidden"
+        type="checkbox"
+        :label="$t('core.comment.reply_modal.fields.private.label')"
+        :help="$t('core.comment.reply_modal.fields.private.help')"
+        outer-class="mt-3"
+      />
     </div>
     <template #footer>
       <VSpace>
         <SubmitButton
           :loading="isSubmitting"
-          type="secondary"
+          color="primary"
           :text="$t('core.common.buttons.submit')"
           :disabled="characterCount === 0"
           @submit="handleSubmit"
         >
         </SubmitButton>
         <VButton @click="modal?.close()">
-          {{ $t("core.common.buttons.cancel_and_shortcut") }}
+          {{ $t("core.common.buttons.cancel") }}
         </VButton>
       </VSpace>
     </template>

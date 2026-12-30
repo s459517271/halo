@@ -1,10 +1,11 @@
 package run.halo.app.extension;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.core.util.Json;
 import java.util.Map;
-import org.springframework.lang.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.util.Assert;
 import run.halo.app.extension.exception.ExtensionException;
 
@@ -18,11 +19,12 @@ import run.halo.app.extension.exception.ExtensionException;
  * @param openApiSchema is JSON schema of Extension.
  * @author johnniang
  */
-public record Scheme(Class<? extends Extension> type,
-                     GroupVersionKind groupVersionKind,
-                     String plural,
-                     String singular,
-                     ObjectNode openApiSchema) {
+public record Scheme(
+        Class<? extends Extension> type,
+        GroupVersionKind groupVersionKind,
+        String plural,
+        String singular,
+        ObjectNode openApiSchema) {
     public Scheme {
         Assert.notNull(type, "Type of Extension must not be null");
         Assert.notNull(groupVersionKind, "GroupVersionKind of Extension must not be null");
@@ -45,18 +47,29 @@ public record Scheme(Class<? extends Extension> type,
         // TODO Move the generation logic outside.
         // generate OpenAPI schema
         var resolvedSchema = ModelConverters.getInstance().readAllAsResolvedSchema(type);
-        var mapper = Json.mapper();
-        var schema = (ObjectNode) mapper.valueToTree(resolvedSchema.schema);
-        // for schema validation.
-        schema.set("components",
-            mapper.valueToTree(Map.of("schemas", resolvedSchema.referencedSchemas)));
+        // swagger-core 3.0 serializes with Jackson 3, while the schema is validated as a Jackson 2
+        // tree, so bridge the resolved schema by round-tripping it through JSON.
+        var swaggerMapper = Json.mapper();
+        var mapper = Unstructured.OBJECT_MAPPER;
+        final ObjectNode schema;
+        try {
+            schema = (ObjectNode) mapper.readTree(swaggerMapper.writeValueAsString(resolvedSchema.schema));
+            // for schema validation.
+            schema.set(
+                    "components",
+                    mapper.readTree(
+                            swaggerMapper.writeValueAsString(Map.of("schemas", resolvedSchema.referencedSchemas))));
+        } catch (JsonProcessingException e) {
+            throw new ExtensionException("Failed to generate JSON schema of " + type.getName(), e);
+        }
 
-        return new Scheme(type,
-            new GroupVersionKind(gvk.group(), gvk.version(), gvk.kind()),
-            gvk.plural(),
-            gvk.singular(),
-            // Deep copy for schema to avoid mutation by others.
-            schema.deepCopy());
+        return new Scheme(
+                type,
+                new GroupVersionKind(gvk.group(), gvk.version(), gvk.kind()),
+                gvk.plural(),
+                gvk.singular(),
+                // Deep copy for schema to avoid mutation by others.
+                schema.deepCopy());
     }
 
     /**
@@ -66,16 +79,14 @@ public record Scheme(Class<? extends Extension> type,
      * @return GVK annotation.
      * @throws ExtensionException when the type has not annotated @GVK.
      */
-    @NonNull
-    public static GVK getGvkFromType(@NonNull Class<? extends Extension> type) {
+    public static GVK getGvkFromType(Class<? extends Extension> type) {
         var gvk = type.getAnnotation(GVK.class);
-        Assert.notNull(gvk,
-            "Missing annotation " + GVK.class.getName() + " on type " + type.getName());
+        Assert.notNull(gvk, "Missing annotation " + GVK.class.getName() + " on type " + type.getName());
         return gvk;
     }
 
     @Override
-    public boolean equals(Object o) {
+    public boolean equals(@Nullable Object o) {
         if (this == o) {
             return true;
         }

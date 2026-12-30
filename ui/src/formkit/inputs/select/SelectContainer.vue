@@ -1,19 +1,17 @@
 <script lang="ts" setup>
 import { IconArrowDownLine, IconCloseCircle } from "@halo-dev/components";
+import { useEventListener } from "@vueuse/core";
 import {
-  computed,
-  defineEmits,
-  nextTick,
-  onMounted,
-  onUnmounted,
-  ref,
-  type PropType,
-} from "vue";
-
-import { Dropdown } from "floating-vue";
+  ComboboxAnchor,
+  ComboboxContent,
+  ComboboxPortal,
+  ComboboxRoot,
+} from "reka-ui";
+import { computed, nextTick, onMounted, ref, watch, type PropType } from "vue";
 import MultipleSelectSelector from "./MultipleSelectSelector.vue";
 import SelectDropdownContainer from "./SelectDropdownContainer.vue";
 import SelectSelector from "./SelectSelector.vue";
+import type { SelectOption } from "./types";
 
 const props = defineProps({
   multiple: {
@@ -36,15 +34,12 @@ const props = defineProps({
     type: String,
     default: "",
   },
+  label: {
+    type: String,
+    default: undefined,
+  },
   options: {
-    type: Array as PropType<
-      Array<
-        Record<string, unknown> & {
-          label: string;
-          value: string;
-        }
-      >
-    >,
+    type: Array as PropType<SelectOption[]>,
     required: false,
     default: () => [],
   },
@@ -57,12 +52,7 @@ const props = defineProps({
     default: false,
   },
   selected: {
-    type: Array as PropType<
-      Array<{
-        label: string;
-        value: string;
-      }>
-    >,
+    type: Array as PropType<SelectOption[]>,
     required: false,
     default: () => [],
   },
@@ -82,235 +72,318 @@ const props = defineProps({
     type: Boolean,
     default: true,
   },
+  disabled: {
+    type: Boolean,
+    default: false,
+  },
 });
 
 const emit = defineEmits<{
-  (event: "update", value: Array<{ label: string; value: string }>): void;
+  (event: "update", value: SelectOption[]): void;
   (event: "search", value: string, e?: Event): void;
   (event: "loadMore"): void;
 }>();
 
 const selectContainerRef = ref<HTMLElement>();
-const inputRef = ref<HTMLInputElement | null>();
 const searchKeyword = ref<string>("");
 const isDropdownVisible = ref<boolean>(false);
+const hasSuffix = ref<boolean>(false);
 const selectedOptions = computed({
   get: () => [...props.selected],
   set: (value) => {
     emit("update", value);
   },
 });
+const comboboxValue = computed<SelectOption | SelectOption[] | null>(() =>
+  props.multiple ? selectedOptions.value : (selectedOptions.value[0] ?? null)
+);
+const comboboxMax = computed(() =>
+  Number.isNaN(props.maxCount) ? 0 : props.maxCount
+);
 const hasClearable = computed(
   () =>
     props.clearable && (selectedOptions.value.length > 0 || searchKeyword.value)
 );
+// The suffix is rendered as a sibling section, so the popover has to know
+// about it to span the whole field instead of only the select area.
+const popoverContentClass = computed(() => [
+  "v-popover-content z-[10000] w-[var(--reka-combobox-trigger-width)] max-w-[calc(100vw-2rem)] !pointer-events-auto",
+  "border-border bg-surface-elevated text-foreground rounded-md border p-0 shadow-lg outline-hidden overflow-hidden",
+  { "select-dropdown-with-suffix": hasSuffix.value },
+]);
 
-const getInputHTMLRef = () => {
-  nextTick(() => {
-    inputRef.value = selectContainerRef.value?.querySelector("input");
-  });
+const syncSuffix = () => {
+  hasSuffix.value = !!selectContainerRef.value
+    ?.closest(".formkit-inner")
+    ?.querySelector("[data-select-suffix]");
 };
 
-onMounted(() => {
-  getInputHTMLRef();
-  if (selectContainerRef.value) {
-    observer.observe(selectContainerRef.value);
+const focusInput = () => {
+  selectContainerRef.value?.querySelector<HTMLInputElement>("input")?.focus();
+};
+
+onMounted(syncSuffix);
+
+watch(isDropdownVisible, (visible) => {
+  if (visible) {
+    syncSuffix();
   }
 });
 
-onUnmounted(() => {
-  observer.disconnect();
-});
-
-// resolve the issue of the dropdown position when the container size changes
-// https://github.com/Akryum/floating-vue/issues/977#issuecomment-1651898070
-const observer = new ResizeObserver(() => {
-  window.dispatchEvent(new Event("resize"));
-});
-
-const handleOptionSelect = (
-  option: Record<string, unknown> & {
-    label: string;
-    value: string;
-  }
-) => {
-  if (!props.multiple) {
-    selectedOptions.value = [option];
-    isDropdownVisible.value = false;
-  } else {
-    const index = selectedOptions.value.findIndex(
-      (selected) => selected.value === option.value
-    );
-    if (index === -1) {
-      selectedOptions.value.push(option);
-    } else {
-      selectedOptions.value.splice(index, 1);
-    }
-    selectedOptions.value = [...selectedOptions.value];
-  }
-  clearInputValue();
-};
-
-/**
- * When the search box loses focus due to option selection, check if the focus is on an option, and keep the focus if so.
- *
- * @param event FocusEvent
- */
-const handleSearchFocusout = (event: FocusEvent) => {
-  const target = event.relatedTarget as HTMLElement;
-  if (props.multiple && inputRef.value) {
-    if (
-      target &&
-      (target.closest("#select-option") || target.closest(".select-container"))
-    ) {
-      inputRef.value.focus();
-      return;
-    }
-  }
-  clearInputValue();
-  isDropdownVisible.value = false;
-};
-
-const handleDeleteSelectItem = (index: number) => {
-  selectedOptions.value.splice(index, 1);
-  selectedOptions.value = [...selectedOptions.value];
-};
-
-const handleSearchClick = () => {
-  if (!isDropdownVisible.value && inputRef.value) {
-    inputRef.value.focus();
-    isDropdownVisible.value = true;
+const handleOpenChange = (open: boolean) => {
+  if (props.disabled && open) {
     return;
   }
+  isDropdownVisible.value = open;
+  if (open) {
+    syncSuffix();
+  }
+};
+
+const openDropdown = () => {
+  isDropdownVisible.value = true;
+  nextTick(focusInput);
+};
+
+const handleContainerClick = (event: Event) => {
+  if (props.disabled) {
+    return;
+  }
+
+  const target = event.target;
+  if (
+    isDropdownVisible.value &&
+    props.searchable &&
+    target instanceof Element &&
+    target.closest("input")
+  ) {
+    focusInput();
+    return;
+  }
+
   if (isDropdownVisible.value) {
     isDropdownVisible.value = false;
     return;
   }
+  openDropdown();
+};
+
+const handleComboboxUpdate = (value: unknown) => {
+  if (props.disabled) {
+    return;
+  }
+
+  let nextOptions: SelectOption[];
+  if (Array.isArray(value)) {
+    nextOptions = value as SelectOption[];
+  } else if (value && typeof value === "object") {
+    nextOptions = [value as SelectOption];
+  } else {
+    nextOptions = [];
+  }
+
+  selectedOptions.value = props.multiple
+    ? nextOptions
+    : nextOptions.slice(0, 1);
+  clearSearch();
+  nextTick(focusInput);
+};
+
+const handleDeleteSelectItem = (index: number) => {
+  if (props.disabled) {
+    return;
+  }
+  selectedOptions.value.splice(index, 1);
+  selectedOptions.value = [...selectedOptions.value];
 };
 
 const handleSearch = (value: string, event?: Event) => {
+  if (props.disabled) {
+    return;
+  }
   searchKeyword.value = value;
   if (!isDropdownVisible.value && !!value) {
-    isDropdownVisible.value = true;
+    openDropdown();
   }
   emit("search", value, event);
 };
 
-const clearInputValue = () => {
-  if (!inputRef.value) {
-    return;
-  }
-  inputRef.value.value = "";
-  // Manually trigger input event
-  const event = new Event("input", { bubbles: true });
-  inputRef.value.dispatchEvent(event);
-};
+const clearSearch = () => handleSearch("");
+
+let blockEscapeKeyup = false;
+
+// Close the panel before the surrounding modal sees the same Escape keydown.
+useEventListener(
+  window,
+  "keydown",
+  (event: KeyboardEvent) => {
+    if (
+      event.key !== "Escape" ||
+      !isDropdownVisible.value ||
+      event.isComposing ||
+      event.keyCode === 229
+    ) {
+      return;
+    }
+    blockEscapeKeyup = true;
+    event.preventDefault();
+    event.stopPropagation();
+    isDropdownVisible.value = false;
+    clearSearch();
+    nextTick(focusInput);
+  },
+  { capture: true }
+);
+
+useEventListener(
+  window,
+  "keyup",
+  (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !blockEscapeKeyup) {
+      return;
+    }
+    blockEscapeKeyup = false;
+    event.stopPropagation();
+  },
+  { capture: true }
+);
 
 const handleKeyDown = (event: KeyboardEvent) => {
-  const key = event.key;
-  if (key === "Enter" || key.startsWith("Arrow")) {
-    if (!isDropdownVisible.value) {
-      isDropdownVisible.value = true;
-      event.stopPropagation();
-    }
+  if (props.disabled) {
+    return;
   }
-
-  if (key === "Escape" && isDropdownVisible.value) {
-    clearInputValue();
-    isDropdownVisible.value = false;
+  const target = event.target;
+  if (target instanceof Element && target.closest("button")) {
+    return;
+  }
+  if (event.isComposing || event.keyCode === 229) {
+    return;
+  }
+  if (event.key !== "Enter") {
+    return;
+  }
+  event.preventDefault();
+  if (!isDropdownVisible.value) {
+    openDropdown();
+    event.stopPropagation();
   }
 };
 
 const clearAllSelectedOptions = () => {
-  if (!hasClearable.value) {
+  if (props.disabled || !hasClearable.value) {
     return;
   }
 
   selectedOptions.value = [];
-  clearInputValue();
+  clearSearch();
+  nextTick(focusInput);
 };
 
-const handleSortSelectedOptions = (
-  options: Array<{ label: string; value: string }>
-) => {
+const handleSortSelectedOptions = (options: SelectOption[]) => {
   emit("update", options);
 };
 </script>
 
 <template>
-  <Dropdown
-    :triggers="[]"
-    :shown="isDropdownVisible"
-    auto-size
-    :auto-hide="false"
-    :distance="10"
-    container="body"
+  <ComboboxRoot
+    :open="isDropdownVisible"
+    :model-value="comboboxValue"
+    :multiple="multiple"
+    :max="comboboxMax"
+    :disabled="disabled"
+    by="value"
+    :ignore-filter="true"
+    :loop="true"
+    :reset-search-term-on-blur="false"
+    :reset-search-term-on-select="false"
     class="w-full"
-    popper-class="select-container-dropdown"
+    @update:open="handleOpenChange"
+    @update:model-value="handleComboboxUpdate"
   >
-    <div
-      ref="selectContainerRef"
-      tabindex="-1"
-      class="select-container relative items-center"
-      @focusout.stop="handleSearchFocusout"
-      @click.stop="handleSearchClick"
-    >
-      <div class="relative h-full items-center rounded-md pe-7 ps-3 text-sm">
-        <component
-          :is="multiple ? MultipleSelectSelector : SelectSelector"
-          v-bind="{
-            placeholder: placeholder,
-            isDropdownVisible,
-            selectedOptions,
-            sortable,
-            searchable,
-          }"
-          @search="handleSearch"
-          @delete-item="handleDeleteSelectItem"
-          @keydown="handleKeyDown"
-          @sort="handleSortSelectedOptions"
-        ></component>
-      </div>
-      <span
-        class="absolute inset-y-0 right-2.5 flex items-center text-gray-500 hover:text-gray-700"
+    <ComboboxAnchor as-child>
+      <div
+        ref="selectContainerRef"
+        class="select-container relative w-full items-center"
+        :class="{ 'pointer-events-none opacity-60': disabled }"
+        role="group"
+        @click="handleContainerClick"
       >
-        <IconArrowDownLine
-          class="pointer-events-none"
-          :class="{
-            'group-hover/select:hidden': hasClearable,
-          }"
+        <!--
+          The row keeps the same height as the tag and category triggers, so the
+          popover offset is measured from the same edge and the three panels sit
+          the same distance below their field.
+        -->
+        <div
+          class="min-h-control-sm relative flex h-full items-center rounded-md ps-3 pe-9 text-sm"
+        >
+          <component
+            :is="multiple ? MultipleSelectSelector : SelectSelector"
+            v-bind="{
+              placeholder: placeholder,
+              label: label,
+              isDropdownVisible,
+              selectedOptions,
+              sortable,
+              searchable,
+              keyword: searchKeyword,
+            }"
+            @search="handleSearch"
+            @delete-item="handleDeleteSelectItem"
+            @keydown="handleKeyDown"
+            @sort="handleSortSelectedOptions"
+          ></component>
+        </div>
+        <span
+          class="text-foreground-muted absolute inset-y-0 right-2.5 flex items-center"
+        >
+          <IconArrowDownLine
+            class="pointer-events-none"
+            :class="{
+              'group-focus-within/select:hidden! group-hover/select:hidden!':
+                hasClearable,
+            }"
+          />
+          <button
+            v-if="hasClearable"
+            type="button"
+            :aria-label="$t('core.common.buttons.clear')"
+            class="focus-visible:ring-ring size-control-xs text-foreground-muted hover:text-foreground-secondary hidden cursor-pointer items-center justify-center rounded-sm transition-colors group-focus-within/select:inline-flex! group-hover/select:inline-flex! focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+            @click.stop="clearAllSelectedOptions"
+          >
+            <IconCloseCircle class="h-4 w-4" aria-hidden="true" />
+          </button>
+        </span>
+      </div>
+    </ComboboxAnchor>
+    <ComboboxPortal>
+      <ComboboxContent
+        position="popper"
+        side="bottom"
+        align="start"
+        :side-offset="10"
+        :class="popoverContentClass"
+        @escape-key-down="clearSearch"
+      >
+        <SelectDropdownContainer
+          :loading="loading"
+          :next-loading="nextLoading"
+          :options="options"
+          :remote="remote"
+          :keyword="searchKeyword"
+          :multiple="multiple || false"
+          :selected-options="selectedOptions"
+          :allow-create="allowCreate"
+          :max-count="maxCount"
+          @load-more="emit('loadMore')"
         />
-        <IconCloseCircle
-          class="hidden cursor-pointer"
-          :class="{
-            'group-hover/select:block': hasClearable,
-          }"
-          @click.stop="clearAllSelectedOptions"
-        />
-      </span>
-    </div>
-    <template #popper>
-      <SelectDropdownContainer
-        v-if="isDropdownVisible"
-        :loading="loading"
-        :next-loading="nextLoading"
-        :options="options"
-        :remote="remote"
-        :keyword="searchKeyword"
-        :multiple="multiple || false"
-        :selected-options="selectedOptions"
-        :allow-create="allowCreate"
-        :max-count="maxCount"
-        @selected="handleOptionSelect"
-        @load-more="emit('loadMore')"
-      />
-    </template>
-  </Dropdown>
+      </ComboboxContent>
+    </ComboboxPortal>
+  </ComboboxRoot>
 </template>
-<style lang="scss">
-.select-container-dropdown {
-  .v-popper__arrow-container {
-    display: none;
-  }
+
+<style>
+.select-dropdown-with-suffix {
+  /* The suffix is 2.5rem wide, including its 1px divider. */
+  width: calc(var(--reka-combobox-trigger-width) + 2.5rem) !important;
 }
 </style>

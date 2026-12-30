@@ -1,18 +1,23 @@
 <script lang="ts" setup>
-import { isMac } from "@/utils/device";
+import type { ButtonColor, ButtonVariant } from "@halo-dev/components";
 import { VButton } from "@halo-dev/components";
 import { useMagicKeys } from "@vueuse/core";
 import { computed, useAttrs, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
+import { isMac } from "@/utils/device";
 
 const { t } = useI18n();
 
 const props = withDefaults(
   defineProps<{
     text?: string;
+    color?: ButtonColor;
+    variant?: ButtonVariant;
   }>(),
   {
     text: "提交",
+    color: "primary",
+    variant: "solid",
   }
 );
 
@@ -39,7 +44,12 @@ watchEffect(() => {
 </script>
 
 <template>
-  <VButton v-bind="attrs" @click="emit('submit')">
+  <VButton
+    v-bind="attrs"
+    :color="color"
+    :variant="variant"
+    @click="emit('submit')"
+  >
     {{ buttonText }}
   </VButton>
 </template>

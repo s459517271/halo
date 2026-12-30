@@ -7,13 +7,14 @@ import lombok.AllArgsConstructor;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+import org.springframework.web.util.HtmlUtils;
 import org.thymeleaf.context.ITemplateContext;
 import org.thymeleaf.model.AttributeValueQuotes;
 import org.thymeleaf.model.IModel;
 import org.thymeleaf.model.IModelFactory;
 import org.thymeleaf.processor.element.IElementModelStructureHandler;
 import reactor.core.publisher.Mono;
-import run.halo.app.infra.SystemConfigurableEnvironmentFetcher;
+import run.halo.app.infra.SystemConfigFetcher;
 import run.halo.app.infra.SystemSetting;
 
 /**
@@ -28,44 +29,34 @@ import run.halo.app.infra.SystemSetting;
 @AllArgsConstructor
 class GlobalSeoProcessor implements TemplateHeadProcessor {
 
-    private final SystemConfigurableEnvironmentFetcher environmentFetcher;
+    private final SystemConfigFetcher environmentFetcher;
 
     @Override
-    public Mono<Void> process(ITemplateContext context, IModel model,
-        IElementModelStructureHandler structureHandler) {
-        return environmentFetcher.fetch(SystemSetting.Seo.GROUP, SystemSetting.Seo.class)
-            .switchIfEmpty(Mono.fromSupplier(SystemSetting.Seo::new))
-            .doOnNext(seo -> {
-                IModelFactory modelFactory = context.getModelFactory();
-                if (Boolean.TRUE.equals(seo.getBlockSpiders())) {
-                    var attributes = LinkedHashMap.<String, String>newLinkedHashMap(2);
-                    attributes.put("name", "robots");
-                    attributes.put("content", "noindex");
-                    var metaTag = modelFactory.createStandaloneElementTag(
-                        "meta",
-                        attributes,
-                        AttributeValueQuotes.DOUBLE,
-                        false,
-                        true
-                    );
-                    model.add(metaTag);
-                    return;
-                }
-                var seoMetaDescription = context.getVariable(META_DESCRIPTION_VARIABLE_NAME);
-                if (seoMetaDescription instanceof String description && !description.isBlank()) {
-                    var attributes = LinkedHashMap.<String, String>newLinkedHashMap(2);
-                    attributes.put("name", "description");
-                    attributes.put("content", description);
-                    var metaTag = modelFactory.createStandaloneElementTag(
-                        "meta",
-                        attributes,
-                        AttributeValueQuotes.DOUBLE,
-                        false,
-                        true
-                    );
-                    model.add(metaTag);
-                }
-            })
-            .then();
+    public Mono<Void> process(ITemplateContext context, IModel model, IElementModelStructureHandler structureHandler) {
+        return environmentFetcher
+                .fetch(SystemSetting.Seo.GROUP, SystemSetting.Seo.class)
+                .switchIfEmpty(Mono.fromSupplier(SystemSetting.Seo::new))
+                .doOnNext(seo -> {
+                    IModelFactory modelFactory = context.getModelFactory();
+                    if (Boolean.TRUE.equals(seo.getBlockSpiders())) {
+                        var attributes = LinkedHashMap.<String, String>newLinkedHashMap(2);
+                        attributes.put("name", "robots");
+                        attributes.put("content", "noindex");
+                        var metaTag = modelFactory.createStandaloneElementTag(
+                                "meta", attributes, AttributeValueQuotes.DOUBLE, false, true);
+                        model.add(metaTag);
+                        return;
+                    }
+                    var seoMetaDescription = context.getVariable(META_DESCRIPTION_VARIABLE_NAME);
+                    if (seoMetaDescription instanceof String description && !description.isBlank()) {
+                        var attributes = LinkedHashMap.<String, String>newLinkedHashMap(2);
+                        attributes.put("name", "description");
+                        attributes.put("content", HtmlUtils.htmlEscape(description));
+                        var metaTag = modelFactory.createStandaloneElementTag(
+                                "meta", attributes, AttributeValueQuotes.DOUBLE, false, true);
+                        model.add(metaTag);
+                    }
+                })
+                .then();
     }
 }

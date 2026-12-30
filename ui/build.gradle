@@ -1,5 +1,6 @@
 plugins {
   id 'idea'
+  id 'base'
   alias(libs.plugins.node)
   alias(libs.plugins.openapi.generator)
 }
@@ -16,59 +17,64 @@ idea {
   }
 }
 
-tasks.register('clean', Delete) {
+pnpmInstall {
+  nodeModulesOutputFilter {
+    exclude('**')
+  }
+}
+
+tasks.named('clean') {
+  dependsOn tasks.named('doClean')
+}
+
+tasks.register('doClean', Delete) {
   delete layout.buildDirectory
   delete fileTree('packages') {
     include '*/dist/**'
   }
 }
 
-tasks.register('build', PnpmTask) {
-  dependsOn tasks.named('check'), tasks.named('buildPackages')
+tasks.named('assemble') {
+  dependsOn tasks.named('doBuild')
+}
+
+tasks.register('doBuild', PnpmTask) {
+  dependsOn tasks.named('pnpmInstall')
   pnpmCommand = ['run', 'build']
   inputs.files(fileTree(layout.projectDirectory) {
-    include 'console-src/**', 'uc-src/**', 'src/**', 'public/**', '*.js', '*.json', '*.yaml', 'index.html'
+    include 'console-src/**', 'uc-src/**', 'src/**', 'public/**', 'packages/**', '*.js', '*.json', '*.yaml', '*.html', '.env', '.env.production'
     exclude '**/node_modules/**', '**/build/**', '**/dist/**'
   })
   outputs.dir(layout.buildDirectory.dir('dist'))
-  configure {
-    shouldRunAfter tasks.named('clean')
-  }
 }
 
-tasks.register('buildPackages', PnpmTask) {
+tasks.register('doBuildDev', PnpmTask) {
   dependsOn tasks.named('pnpmInstall')
-  inputs.files(fileTree('packages') {
-    exclude '**/node_modules/**', '**/dist/**'
+  pnpmCommand = ['run', 'build:dev']
+  inputs.files(fileTree(layout.projectDirectory) {
+    include 'console-src/**', 'uc-src/**', 'src/**', 'public/**', 'packages/**', '*.js', '*.json', '*.yaml', '*.html', '.env', '.env.development'
+    exclude '**/node_modules/**', '**/build/**', '**/dist/**', '**/dist-dev/**'
   })
-  inputs.file('package.json')
-  pnpmCommand = ['run', 'build:packages']
-  outputs.files(fileTree('packages') {
-    include '*/dist/**'
-  })
+  outputs.dir(layout.buildDirectory.dir('dist-dev'))
 }
 
 tasks.register('test', PnpmTask) {
-  dependsOn tasks.named('buildPackages')
+  dependsOn tasks.named('pnpmInstall')
   pnpmCommand = ['run', 'test:unit']
-  shouldRunAfter tasks.named('lint'), tasks.named('typecheck')
+  mustRunAfter tasks.named('lint'), tasks.named('typecheck')
 }
 
 tasks.register('lint', PnpmTask) {
-  dependsOn tasks.named('buildPackages')
+  dependsOn tasks.named('pnpmInstall')
   pnpmCommand = ['run', 'lint']
 }
 
 tasks.register('typecheck', PnpmTask) {
-  dependsOn tasks.named('buildPackages')
+  dependsOn tasks.named('pnpmInstall')
   pnpmCommand = ['run', 'typecheck']
+  mustRunAfter tasks.named('lint')
 }
 
-tasks.register('check') {
+tasks.named('check') {
   dependsOn tasks.named('lint'), tasks.named('typecheck'), tasks.named('test')
-}
-
-tasks.register('dev', PnpmTask) {
-  dependsOn tasks.named('buildPackages')
-  pnpmCommand = ['run', 'dev']
 }

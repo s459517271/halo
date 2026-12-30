@@ -1,6 +1,14 @@
 <script lang="ts" setup>
-import type { Group } from "@halo-dev/api-client";
-import { consoleApiClient, coreApiClient } from "@halo-dev/api-client";
+import type {
+  Attachment,
+  AttachmentV1alpha1ConsoleApiSearchAttachmentsRequest,
+  Group,
+} from "@halo-dev/api-client";
+import {
+  consoleApiClient,
+  coreApiClient,
+  paginate,
+} from "@halo-dev/api-client";
 import {
   Dialog,
   IconCheckboxCircle,
@@ -11,6 +19,7 @@ import {
   VStatusDot,
 } from "@halo-dev/components";
 import { useQueryClient } from "@tanstack/vue-query";
+import { chunk } from "es-toolkit";
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AttachmentGroupEditingModal from "./AttachmentGroupEditingModal.vue";
@@ -41,51 +50,59 @@ const handleDelete = () => {
     title: t("core.attachment.group_list.operations.delete.title"),
     description: t("core.attachment.group_list.operations.delete.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       if (!props.group) {
         return;
       }
 
       // TODO: 后续将修改为在后端进行批量操作处理
-      const { data } =
-        await consoleApiClient.storage.attachment.searchAttachments({
-          fieldSelector: [`spec.groupName=${props.group.metadata.name}`],
-          page: 0,
-          size: 0,
-        });
+      const attachments = await fetchAllAttachmentsByGroupName(
+        props.group.metadata.name
+      );
 
       await coreApiClient.storage.group.deleteGroup({
         name: props.group.metadata.name,
       });
 
-      // move attachments to none group
-      const moveToUnGroupRequests = data.items.map((attachment) => {
-        return coreApiClient.storage.attachment.patchAttachment({
-          name: attachment.metadata.name,
-          jsonPatchInner: [
-            {
-              op: "remove",
-              path: "/spec/groupName",
-            },
-          ],
-        });
-      });
+      const attachmentChunks = chunk(attachments, 10);
 
-      await Promise.all(moveToUnGroupRequests);
+      for (const attachmentChunk of attachmentChunks) {
+        const moveToUnGroupRequests = attachmentChunk.map((attachment) => {
+          return coreApiClient.storage.attachment.patchAttachment({
+            name: attachment.metadata.name,
+            jsonPatchInner: [
+              {
+                op: "remove",
+                path: "/spec/groupName",
+              },
+            ],
+          });
+        });
+
+        await Promise.all(moveToUnGroupRequests);
+      }
 
       queryClient.invalidateQueries({ queryKey: ["attachment-groups"] });
       queryClient.invalidateQueries({ queryKey: ["attachments"] });
 
       Toast.success(
         t("core.attachment.group_list.operations.delete.toast_success", {
-          total: data.total,
+          total: attachments.length,
         })
       );
     },
   });
 };
+
+async function fetchAllAttachmentsByGroupName(groupName: string) {
+  return await paginate<
+    AttachmentV1alpha1ConsoleApiSearchAttachmentsRequest,
+    Attachment
+  >((params) => consoleApiClient.storage.attachment.searchAttachments(params), {
+    fieldSelector: [`spec.groupName=${groupName}`],
+    size: 1000,
+  });
+}
 
 const handleDeleteWithAttachments = () => {
   Dialog.warning({
@@ -96,32 +113,30 @@ const handleDeleteWithAttachments = () => {
       "core.attachment.group_list.operations.delete_with_attachments.description"
     ),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       if (!props.group) {
         return;
       }
 
       // TODO: 后续将修改为在后端进行批量操作处理
-      const { data } =
-        await consoleApiClient.storage.attachment.searchAttachments({
-          fieldSelector: [`spec.groupName=${props.group.metadata.name}`],
-          page: 0,
-          size: 0,
-        });
+      const attachments = await fetchAllAttachmentsByGroupName(
+        props.group.metadata.name
+      );
 
       await coreApiClient.storage.group.deleteGroup({
         name: props.group.metadata.name,
       });
 
-      const deleteAttachmentRequests = data.items.map((attachment) => {
-        return coreApiClient.storage.attachment.deleteAttachment({
-          name: attachment.metadata.name,
-        });
-      });
+      const attachmentChunks = chunk(attachments, 10);
 
-      await Promise.all(deleteAttachmentRequests);
+      for (const attachmentChunk of attachmentChunks) {
+        const deleteAttachmentRequests = attachmentChunk.map((attachment) => {
+          return coreApiClient.storage.attachment.deleteAttachment({
+            name: attachment.metadata.name,
+          });
+        });
+        await Promise.all(deleteAttachmentRequests);
+      }
 
       queryClient.invalidateQueries({ queryKey: ["attachment-groups"] });
       queryClient.invalidateQueries({ queryKey: ["attachments"] });
@@ -129,7 +144,7 @@ const handleDeleteWithAttachments = () => {
       Toast.success(
         t(
           "core.attachment.group_list.operations.delete_with_attachments.toast_success",
-          { total: data.total }
+          { total: attachments.length }
         )
       );
     },
@@ -146,29 +161,41 @@ const onEditingModalClose = () => {
 </script>
 
 <template>
-  <button
-    type="button"
-    class="inline-flex h-full w-full items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2.5 text-sm font-medium text-gray-800 hover:bg-gray-50 hover:shadow-sm"
-    :class="{ '!bg-gray-100 shadow-sm': isSelected }"
+  <div
+    class="border-border bg-surface text-foreground hover:bg-surface-hover inline-flex h-full w-full items-center gap-2 rounded-md border px-3 py-2.5 text-sm font-medium hover:shadow-xs"
+    :class="{ '!bg-surface-selected shadow-xs': isSelected }"
   >
-    <div class="inline-flex w-full flex-1 gap-x-2 break-all text-left">
-      <slot name="text">
-        {{ group?.spec.displayName }}
-      </slot>
-      <VStatusDot
-        v-if="group?.metadata.deletionTimestamp"
-        v-tooltip="$t('core.common.status.deleting')"
-        state="warning"
-        animate
-      />
-    </div>
+    <button
+      type="button"
+      :aria-pressed="group ? isSelected : undefined"
+      class="focus-visible:ring-ring inline-flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left focus-visible:ring-2 focus-visible:outline-hidden"
+    >
+      <span class="inline-flex w-full flex-1 gap-x-2 text-left break-all">
+        <slot name="text">
+          {{ group?.spec.displayName }}
+        </slot>
+        <VStatusDot
+          v-if="group?.metadata.deletionTimestamp"
+          :label="$t('core.common.status.deleting')"
+          color="warning"
+          animate
+        />
+      </span>
+    </button>
     <div class="flex-none">
       <HasPermission
         v-if="features.actions"
         :permissions="['system:attachments:manage']"
       >
         <VDropdown>
-          <IconMore @click.stop />
+          <button
+            type="button"
+            :aria-label="$t('core.common.buttons.more')"
+            class="text-foreground-muted hover:bg-surface-hover hover:text-foreground inline-flex items-center justify-center rounded-md p-1 transition-colors"
+            @click.stop
+          >
+            <IconMore />
+          </button>
           <template #popper>
             <VDropdownItem @click="editingModalVisible = true">
               {{ $t("core.attachment.group_list.operations.rename.button") }}
@@ -201,7 +228,7 @@ const onEditingModalClose = () => {
 
       <IconCheckboxCircle
         v-if="isSelected && features.checkIcon"
-        class="text-primary"
+        class="text-primary-strong"
       />
 
       <slot name="actions" />
@@ -212,5 +239,5 @@ const onEditingModalClose = () => {
       :group="group"
       @close="onEditingModalClose"
     />
-  </button>
+  </div>
 </template>

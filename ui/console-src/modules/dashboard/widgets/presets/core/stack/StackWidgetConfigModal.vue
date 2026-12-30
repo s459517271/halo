@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { randomUUID } from "@/utils/id";
 import ActionButton from "@console/modules/dashboard/components/ActionButton.vue";
 import WidgetHubModal from "@console/modules/dashboard/components/WidgetHubModal.vue";
 import {
@@ -10,8 +9,8 @@ import {
   VModal,
   VSpace,
 } from "@halo-dev/components";
-import type { DashboardWidgetDefinition } from "@halo-dev/console-shared";
-import { cloneDeep } from "lodash-es";
+import { utils, type DashboardWidgetDefinition } from "@halo-dev/ui-shared";
+import { cloneDeep } from "es-toolkit";
 import { onMounted, ref, toRaw, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import WidgetEditableItem from "./components/WidgetEditableItem.vue";
@@ -49,7 +48,7 @@ function handleAddWidget(widgetDefinition: DashboardWidgetDefinition) {
   widgets.value = [
     ...(widgets.value || []),
     {
-      i: randomUUID(),
+      i: utils.id.uuid(),
       id: widgetDefinition.id,
       config: widgetDefinition.defaultConfig,
     },
@@ -139,7 +138,7 @@ function handleMoveWidget(widget: SimpleWidget, direction: -1 | 1) {
         />
         <div class="flex flex-col gap-4 py-4">
           <label
-            class="formkit-label block text-sm font-medium text-gray-700 formkit-invalid:text-red-500"
+            class="formkit-label formkit-invalid:text-danger-strong text-foreground-secondary block text-sm font-medium"
           >
             {{
               $t(
@@ -158,17 +157,27 @@ function handleMoveWidget(widget: SimpleWidget, direction: -1 | 1) {
               <template #actions>
                 <ActionButton
                   v-if="index > 0"
-                  class="bg-gray-200"
+                  class="bg-surface-muted"
+                  :aria-label="
+                    $t(
+                      'core.dashboard.widgets.presets.stack.config_modal.operations.move_up.label'
+                    )
+                  "
                   @click="handleMoveWidget(widget, -1)"
                 >
-                  <IconArrowUpLine class="text-gray-600" />
+                  <IconArrowUpLine class="text-foreground-muted" />
                 </ActionButton>
                 <ActionButton
                   v-if="index < (widgets?.length || 0) - 1"
-                  class="bg-gray-200"
+                  class="bg-surface-muted"
+                  :aria-label="
+                    $t(
+                      'core.dashboard.widgets.presets.stack.config_modal.operations.move_down.label'
+                    )
+                  "
                   @click="handleMoveWidget(widget, 1)"
                 >
-                  <IconArrowDownLine class="text-gray-600" />
+                  <IconArrowDownLine class="text-foreground-muted" />
                 </ActionButton>
               </template>
             </WidgetEditableItem>
@@ -185,7 +194,7 @@ function handleMoveWidget(widget: SimpleWidget, direction: -1 | 1) {
     <template #footer>
       <VSpace>
         <VButton
-          type="secondary"
+          color="primary"
           @click="$formkit.submit('stack-widget-config-form')"
         >
           {{ $t("core.common.buttons.save") }}

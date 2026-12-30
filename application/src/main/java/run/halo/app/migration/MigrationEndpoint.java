@@ -48,9 +48,10 @@ public class MigrationEndpoint implements CustomEndpoint {
 
     private final ReactiveUrlDataBufferFetcher dataBufferFetcher;
 
-    public MigrationEndpoint(MigrationService migrationService,
-        ReactiveExtensionClient client,
-        ReactiveUrlDataBufferFetcher dataBufferFetcher) {
+    public MigrationEndpoint(
+            MigrationService migrationService,
+            ReactiveExtensionClient client,
+            ReactiveUrlDataBufferFetcher dataBufferFetcher) {
         this.migrationService = migrationService;
         this.client = client;
         this.dataBufferFetcher = dataBufferFetcher;
@@ -60,66 +61,69 @@ public class MigrationEndpoint implements CustomEndpoint {
     public RouterFunction<ServerResponse> endpoint() {
         var tag = "MigrationV1alpha1Console";
         return SpringdocRouteBuilder.route()
-            .GET("/backup-files",
-                this::getBackups,
-                builder -> builder.operationId("getBackupFiles")
-                    .tag(tag)
-                    .description("Get backup files from backup root.")
-                    .response(responseBuilder()
-                        .implementationArray(BackupFile.class)
-                    )
-            )
-            .GET("/backups/{name}/files/{filename}",
-                request -> {
-                    var name = request.pathVariable("name");
-                    return client.get(Backup.class, name)
-                        .flatMap(migrationService::download)
-                        .flatMap(backupResource -> ServerResponse.ok()
-                            .header(HttpHeaders.CONTENT_DISPOSITION,
-                                "attachment; filename=\"" + backupResource.getFilename() + "\"")
-                            .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                            .bodyValue(backupResource));
-                },
-                builder -> builder
-                    .tag(tag)
-                    .operationId("DownloadBackups")
-                    .parameter(parameterBuilder()
-                        .name("name")
-                        .description("Backup name.")
-                        .required(true)
-                        .in(ParameterIn.PATH))
-                    .parameter(parameterBuilder()
-                        .name("filename")
-                        .description("Backup filename.")
-                        .required(true)
-                        .in(ParameterIn.PATH))
-                    .build())
-            .POST("/restorations", request -> request.multipartData()
-                    .map(RestoreRequest::new)
-                    .flatMap(restoreRequest -> {
-                        var content = getContent(restoreRequest)
-                            .switchIfEmpty(Mono.error(() -> new ServerWebInputException(
-                                "Please upload a file "
-                                    + "or provide a download link or backup name.")));
-                        return migrationService.restore(content);
-                    })
-                    .then(Mono.defer(
-                        () -> ServerResponse.ok().bodyValue("Restored successfully!")
-                    )),
-                builder -> builder
-                    .tag(tag)
-                    .description("Restore backup by uploading file "
-                        + "or providing download link or backup name.")
-                    .operationId("RestoreBackup")
-                    .requestBody(requestBodyBuilder()
-                        .required(true)
-                        .content(contentBuilder()
-                            .mediaType(MediaType.MULTIPART_FORM_DATA_VALUE)
-                            .schema(schemaBuilder().implementation(RestoreRequest.class))
-                        )
-                    )
-                    .build())
-            .build();
+                .GET(
+                        "/backup-files",
+                        this::getBackups,
+                        builder -> builder.operationId("getBackupFiles")
+                                .tag(tag)
+                                .description("Get backup files from backup root.")
+                                .response(responseBuilder().implementationArray(BackupFile.class)))
+                .GET(
+                        "/backups/{name}/files/{filename}",
+                        request -> {
+                            var name = request.pathVariable("name");
+                            return client.get(Backup.class, name)
+                                    .flatMap(migrationService::download)
+                                    .flatMap(backupResource -> ServerResponse.ok()
+                                            .header(
+                                                    HttpHeaders.CONTENT_DISPOSITION,
+                                                    "attachment; filename=\"" + backupResource.getFilename() + "\"")
+                                            .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                                            .bodyValue(backupResource));
+                        },
+                        builder -> builder.tag(tag)
+                                .operationId("DownloadBackups")
+                                .description("Download a file from the specified backup as an octet-stream attachment.")
+                                .parameter(parameterBuilder()
+                                        .name("name")
+                                        .description("Backup metadata.name.")
+                                        .required(true)
+                                        .in(ParameterIn.PATH))
+                                .parameter(parameterBuilder()
+                                        .name("filename")
+                                        .description("Backup filename.")
+                                        .required(true)
+                                        .in(ParameterIn.PATH))
+                                .response(responseBuilder().description("Backup file downloaded successfully."))
+                                .build())
+                .POST(
+                        "/restorations",
+                        request -> request.multipartData()
+                                .map(RestoreRequest::new)
+                                .flatMap(restoreRequest -> {
+                                    var content = getContent(restoreRequest)
+                                            .switchIfEmpty(
+                                                    Mono.error(() -> new ServerWebInputException("Please upload a file "
+                                                            + "or provide a download link or backup name.")));
+                                    return migrationService.restore(
+                                            content,
+                                            restoreRequest.getPassword().orElse(null));
+                                })
+                                .then(Mono.defer(() -> ServerResponse.ok().bodyValue("Restored successfully!"))),
+                        builder -> builder.tag(tag)
+                                .description("Restore backup by uploading file "
+                                        + "or providing download link or backup name.")
+                                .operationId("RestoreBackup")
+                                .requestBody(requestBodyBuilder()
+                                        .required(true)
+                                        .content(contentBuilder()
+                                                .mediaType(MediaType.MULTIPART_FORM_DATA_VALUE)
+                                                .schema(schemaBuilder().implementation(RestoreRequest.class))))
+                                .response(responseBuilder()
+                                        .description("Backup restored successfully.")
+                                        .implementation(String.class))
+                                .build())
+                .build();
     }
 
     private Mono<ServerResponse> getBackups(ServerRequest request) {
@@ -128,50 +132,44 @@ public class MigrationEndpoint implements CustomEndpoint {
     }
 
     private Flux<DataBuffer> getContent(RestoreRequest request) {
-        Supplier<Optional<Flux<DataBuffer>>> contentFromFilename = () ->
-            request.getFilename().map(filename -> migrationService.getBackupFile(filename)
-                .map(BackupFile::getPath)
-                .flatMapMany(
-                    path -> DataBufferUtils.read(
-                        path,
-                        DefaultDataBufferFactory.sharedInstance,
-                        StreamUtils.BUFFER_SIZE)));
+        Supplier<Optional<Flux<DataBuffer>>> contentFromFilename = () -> request.getFilename()
+                .map(filename -> migrationService
+                        .getBackupFile(filename)
+                        .map(BackupFile::getPath)
+                        .flatMapMany(path -> DataBufferUtils.read(
+                                path, DefaultDataBufferFactory.sharedInstance, StreamUtils.BUFFER_SIZE)));
 
-        Supplier<Optional<Flux<DataBuffer>>> contentFromDownloadUrl = () -> request.getDownloadUrl()
-            .map(downloadURL -> {
-                try {
-                    var url = new URL(downloadURL);
-                    return dataBufferFetcher.fetch(url.toURI());
-                } catch (MalformedURLException e) {
-                    return Flux.<DataBuffer>error(new ServerWebInputException(
-                        "Invalid download URL: " + downloadURL));
-                } catch (URISyntaxException e) {
-                    // Should never happen
-                    return Flux.<DataBuffer>error(e);
-                }
-            });
+        Supplier<Optional<Flux<DataBuffer>>> contentFromDownloadUrl =
+                () -> request.getDownloadUrl().map(downloadURL -> {
+                    try {
+                        var url = new URL(downloadURL);
+                        return dataBufferFetcher.fetch(url.toURI());
+                    } catch (MalformedURLException e) {
+                        return Flux.<DataBuffer>error(
+                                new ServerWebInputException("Invalid download URL: " + downloadURL));
+                    } catch (URISyntaxException e) {
+                        // Should never happen
+                        return Flux.<DataBuffer>error(e);
+                    }
+                });
 
-        Supplier<Optional<Flux<DataBuffer>>> contentFromUpload = () -> request.getFile()
-            .map(Part::content);
+        Supplier<Optional<Flux<DataBuffer>>> contentFromUpload =
+                () -> request.getFile().map(Part::content);
 
         Supplier<Optional<Flux<DataBuffer>>> contentFromBackupName = () -> request.getBackupName()
-            .map(backupName -> client.get(Backup.class, backupName)
-                .flatMap(migrationService::download)
-                .flatMapMany(resource -> DataBufferUtils.read(resource,
-                    DefaultDataBufferFactory.sharedInstance,
-                    StreamUtils.BUFFER_SIZE)));
+                .map(backupName -> client.get(Backup.class, backupName)
+                        .flatMap(migrationService::download)
+                        .flatMapMany(resource -> DataBufferUtils.read(
+                                resource, DefaultDataBufferFactory.sharedInstance, StreamUtils.BUFFER_SIZE)));
 
         return Optionals.firstNonEmpty(
-                contentFromUpload,
-                contentFromDownloadUrl,
-                contentFromBackupName,
-                contentFromFilename
-            )
-            .orElseGet(() -> Flux.error(new ServerWebInputException("""
+                        contentFromUpload, contentFromDownloadUrl, contentFromBackupName, contentFromFilename)
+                .orElseGet(() -> Flux.error(new ServerWebInputException("""
                 Please upload a file or provide a download link or backup name or backup filename.\
                 """)));
     }
 
+    /** Multipart payload for restoring a backup. */
     @Schema(types = "object")
     public static class RestoreRequest {
         private final MultiValueMap<String, Part> multipart;
@@ -180,7 +178,8 @@ public class MigrationEndpoint implements CustomEndpoint {
             this.multipart = multipart;
         }
 
-        @Schema(requiredMode = NOT_REQUIRED, name = "file", description = "Backup file.")
+        /** Backup file. */
+        @Schema(requiredMode = NOT_REQUIRED, name = "file")
         public Optional<FilePart> getFile() {
             var part = multipart.getFirst("file");
             if (part instanceof FilePart filePart) {
@@ -189,38 +188,42 @@ public class MigrationEndpoint implements CustomEndpoint {
             return Optional.empty();
         }
 
-        @Schema(requiredMode = NOT_REQUIRED, name = "filename", description = """
-            Filename of backup file in backups root.\
-            """)
+        /** Filename of backup file in backups root. */
+        @Schema(requiredMode = NOT_REQUIRED, name = "filename")
         public Optional<String> getFilename() {
             var part = multipart.getFirst("filename");
             if (part instanceof FormFieldPart filenamePart) {
-                return Optional.of(filenamePart.value())
-                    .filter(StringUtils::hasText);
+                return Optional.of(filenamePart.value()).filter(StringUtils::hasText);
             }
             return Optional.empty();
         }
 
-        @Schema(requiredMode = NOT_REQUIRED,
-            name = "downloadUrl",
-            description = "Remote backup HTTP URL.")
+        /** Remote backup HTTP URL. */
+        @Schema(requiredMode = NOT_REQUIRED, name = "downloadUrl")
         public Optional<String> getDownloadUrl() {
             var part = multipart.getFirst("downloadUrl");
             if (part instanceof FormFieldPart downloadUrlPart) {
-                return Optional.of(downloadUrlPart.value())
-                    .filter(StringUtils::hasText);
+                return Optional.of(downloadUrlPart.value()).filter(StringUtils::hasText);
             }
             return Optional.empty();
         }
 
-        @Schema(requiredMode = NOT_REQUIRED,
-            name = "backupName",
-            description = "Backup metadata name.")
+        /** Backup {@code metadata.name}. */
+        @Schema(requiredMode = NOT_REQUIRED, name = "backupName")
         public Optional<String> getBackupName() {
             var part = multipart.getFirst("backupName");
             if (part instanceof FormFieldPart backupNamePart) {
-                return Optional.of(backupNamePart.value())
-                    .filter(StringUtils::hasText);
+                return Optional.of(backupNamePart.value()).filter(StringUtils::hasText);
+            }
+            return Optional.empty();
+        }
+
+        /** Password of the encrypted backup. */
+        @Schema(requiredMode = NOT_REQUIRED, name = "password")
+        public Optional<String> getPassword() {
+            var part = multipart.getFirst("password");
+            if (part instanceof FormFieldPart passwordPart) {
+                return Optional.of(passwordPart.value()).filter(StringUtils::hasLength);
             }
             return Optional.empty();
         }
@@ -228,7 +231,6 @@ public class MigrationEndpoint implements CustomEndpoint {
 
     @Override
     public GroupVersion groupVersion() {
-        return GroupVersion.parseAPIVersion(
-            "console.api." + Constant.GROUP + "/" + Constant.VERSION);
+        return GroupVersion.parseAPIVersion("console.api." + Constant.GROUP + "/" + Constant.VERSION);
     }
 }

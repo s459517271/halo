@@ -4,6 +4,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import run.halo.app.core.extension.content.SinglePage;
 import run.halo.app.extension.ListResult;
+import run.halo.app.extension.Ref;
 
 /**
  * Single page service.
@@ -19,9 +20,13 @@ public interface SinglePageService {
 
     Mono<ContentWrapper> getContent(String snapshotName, String baseSnapshotName);
 
+    Mono<ContentWrapper> getContent(String snapshotName, String baseSnapshotName, Ref subjectRef);
+
     Flux<ListedSnapshotDto> listSnapshots(String pageName);
 
     Mono<ListResult<ListedSinglePage>> list(SinglePageQuery listRequest);
+
+    Mono<SinglePageStatusCounts> getStatusCounts(SinglePageQuery query);
 
     Mono<SinglePage> draft(SinglePageRequest pageRequest);
 

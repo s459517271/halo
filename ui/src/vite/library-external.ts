@@ -1,98 +1,132 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { HtmlTagDescriptor } from "vite";
 import { viteExternalsPlugin as ViteExternals } from "vite-plugin-externals";
-import { createHtmlPlugin as VitePluginHtml } from "vite-plugin-html";
 import {
   viteStaticCopy as ViteStaticCopy,
   type Target,
 } from "vite-plugin-static-copy";
+import type { HtmlTagDescriptor, Plugin } from "vite-plus";
+
+type LibraryTarget = Omit<Target, "rename" | "src"> & {
+  src: string;
+  rename: string;
+};
+
+interface HostRuntimeSnapshotEntry {
+  exports: string[];
+  runtime: {
+    bridge: string;
+    global: string;
+  };
+}
+
+interface HostRuntimeSnapshot {
+  packages: Record<string, HostRuntimeSnapshotEntry>;
+}
+
+const ESM_RUNTIME_PUBLIC_PATH = "/ui-assets/esm-runtime";
 
 /**
  * It copies the external libraries to the `assets` folder, and injects the script tags into the HTML
  *
- * @param {boolean} isProduction - boolean
- * @param {string} baseUrl - The base url of the application.
+ * @param {string} mode Vite mode. `development` selects the diagnostic runtime builds.
  * @returns An array of plugins
  */
-export const setupLibraryExternal = (
-  isProduction: boolean,
-  baseUrl: string,
-  entry: string
-) => {
-  const staticTargets: Target[] = [
+export const setupLibraryExternal = (mode = "production") => {
+  // test mode doesn't need to setup library external.
+  if (mode === "test") {
+    return [];
+  }
+
+  const isDevBuild = mode === "development";
+  const hostRuntimeSnapshot = readHostRuntimeSnapshot();
+  const runtimeBridges = createRuntimeBridges(hostRuntimeSnapshot);
+
+  // TODO(Halo 3): Remove after legacy IIFE UI provider support ends.
+  const libraryTargets: LibraryTarget[] = [
     {
-      src: `./node_modules/vue/dist/vue.global${
-        isProduction ? ".prod" : ""
-      }.js`,
-      dest: "assets/vue",
+      src: `./node_modules/vue/dist/vue.global${isDevBuild ? "" : ".prod"}.js`,
+      dest: "vue",
       rename: `vue.[hash].js`,
     },
     {
       src: `./node_modules/vue-router/dist/vue-router.global${
-        isProduction ? ".prod" : ""
+        isDevBuild ? "" : ".prod"
       }.js`,
-      dest: "assets/vue-router",
+      dest: "vue-router",
       rename: `vue-router.[hash].js`,
     },
     {
+      src: `./node_modules/pinia/dist/pinia.iife${
+        isDevBuild ? "" : ".prod"
+      }.js`,
+      dest: "pinia",
+      rename: `pinia.[hash].js`,
+    },
+    {
       src: "./node_modules/axios/dist/axios.min.js",
-      dest: "assets/axios",
+      dest: "axios",
       rename: `axios.[hash].js`,
     },
     {
       src: `./node_modules/vue-demi/lib/index.iife.js`,
-      dest: "assets/vue-demi",
+      dest: "vue-demi",
       rename: `vue-demi.[hash].js`,
     },
     {
-      src: "./node_modules/@vueuse/shared/index.iife.min.js",
-      dest: "assets/vueuse",
+      src: "./node_modules/@vueuse/shared/dist/index.iife.min.js",
+      dest: "vueuse",
       rename: `vueuse.shared.[hash].js`,
     },
     {
-      src: "./node_modules/@vueuse/core/index.iife.min.js",
-      dest: "assets/vueuse",
+      src: "./node_modules/@vueuse/core/dist/index.iife.min.js",
+      dest: "vueuse",
       rename: `vueuse.core.[hash].js`,
     },
     {
-      src: "./node_modules/@vueuse/components/index.iife.min.js",
-      dest: "assets/vueuse",
+      src: "./node_modules/@vueuse/components/dist/index.iife.min.js",
+      dest: "vueuse",
       rename: `vueuse.components.[hash].js`,
     },
     {
-      src: "./node_modules/@vueuse/router/index.iife.min.js",
-      dest: "assets/vueuse",
+      src: "./node_modules/@vueuse/router/dist/index.iife.min.js",
+      dest: "vueuse",
       rename: `vueuse.router.[hash].js`,
     },
     {
-      src: "./node_modules/@halo-dev/components/dist/halo-components.iife.js",
-      dest: "assets/components",
+      src: "./node_modules/@halo-dev/components/dist/index.iife.js",
+      dest: "components",
       rename: `components.[hash].js`,
     },
     {
-      src: "./node_modules/@halo-dev/console-shared/dist/index.iife.js",
-      dest: "assets/console-shared",
+      src: "./node_modules/@halo-dev/api-client/dist/index.iife.js",
+      dest: "api-client",
+      rename: `api-client.[hash].js`,
+    },
+    {
+      src: "./node_modules/@halo-dev/ui-shared/dist/index.iife.js",
+      dest: "ui-shared",
+      rename: `ui-shared.[hash].js`,
+    },
+    // TODO(Halo 3): Remove after legacy IIFE UI provider support ends.
+    {
+      src: "./node_modules/@halo-dev/console-shared/index.js",
+      dest: "console-shared",
       rename: `console-shared.[hash].js`,
     },
     {
-      src: "./node_modules/@halo-dev/richtext-editor/dist/rich-text-editor.iife.js",
-      dest: "assets/editor",
+      src: "./node_modules/@halo-dev/richtext-editor/dist/index.iife.js",
+      dest: "editor",
       rename: `editor.[hash].js`,
     },
-    {
-      src: "./node_modules/@halo-dev/api-client/dist/index.iife.js",
-      dest: "assets/api-client",
-      rename: `api-client.[hash].js`,
-    },
-  ].map((target) => {
+  ];
+
+  const staticTargets = libraryTargets.map((target) => {
     return {
       ...target,
-      rename: `${target.rename.replace(
-        "[hash]",
-        computeLibraryHash(target.src)
-      )}`,
+      dest: `ui-assets/${target.dest}`,
+      rename: target.rename.replace("[hash]", computeLibraryHash(target.src)),
     };
   });
 
@@ -102,7 +136,7 @@ export const setupLibraryExternal = (
         injectTo: "head",
         tag: "script",
         attrs: {
-          src: `${baseUrl}${target.dest}/${target.rename}`,
+          src: `/${target.dest}/${target.rename}`,
           type: "text/javascript",
           "vite-ignore": true,
         },
@@ -114,8 +148,9 @@ export const setupLibraryExternal = (
     ViteExternals({
       vue: "Vue",
       "vue-router": "VueRouter",
+      pinia: "Pinia",
       axios: "axios",
-      "@halo-dev/shared": "HaloConsoleShared",
+      "@halo-dev/ui-shared": "HaloUiShared",
       "@halo-dev/components": "HaloComponents",
       "@vueuse/core": "VueUse",
       "@vueuse/components": "VueUse",
@@ -125,19 +160,191 @@ export const setupLibraryExternal = (
       "@halo-dev/api-client": "HaloApiClient",
     }),
     ViteStaticCopy({
-      targets: staticTargets,
-    }),
-    VitePluginHtml({
-      minify: false,
-      inject: {
-        tags: injectTags,
-        data: {
-          entry: entry,
+      targets: staticTargets.map((target) => ({
+        ...target,
+        rename: {
+          name: target.rename,
+          stripBase: true,
         },
-      },
+      })),
     }),
+    createEsmRuntimePlugin(runtimeBridges),
+    createInjectExternalTagsPlugin(injectTags),
   ];
 };
+
+export function createGlobalBridgeSource(entry: HostRuntimeSnapshotEntry) {
+  const runtime = "__haloSharedRuntime";
+  const namedExports = entry.exports.filter(
+    (exportName) => exportName !== "default"
+  );
+  const staticExports = entry.exports
+    .filter((exportName) => exportName !== "default")
+    .map(
+      (exportName) =>
+        `export const ${exportName} = ${runtime}[${JSON.stringify(exportName)}];`
+    );
+  const defaultExport = entry.exports.includes("default")
+    ? [`export default ${runtime}.default ?? ${runtime};`]
+    : [];
+  return [
+    "// TODO(Halo 3): Remove after legacy IIFE UI provider support ends.",
+    `const ${runtime} = globalThis[${JSON.stringify(entry.runtime.global)}];`,
+    `if (!${runtime}) throw new Error(${JSON.stringify(`Halo shared runtime global ${entry.runtime.global} is unavailable.`)});`,
+    `const __haloMissingExports = ${JSON.stringify(namedExports)}.filter((name) => !(name in ${runtime}));`,
+    `if (__haloMissingExports.length) throw new Error(${JSON.stringify(`Halo shared runtime global ${entry.runtime.global} is missing export(s): `)} + __haloMissingExports.join(", "));`,
+    ...staticExports,
+    ...defaultExport,
+    "",
+  ].join("\n");
+}
+
+function readHostRuntimeSnapshot() {
+  const bundlerKitRoot = path.resolve(
+    import.meta.dirname,
+    "../../packages/ui-plugin-bundler-kit"
+  );
+  const packageJson = JSON.parse(
+    fs.readFileSync(path.join(bundlerKitRoot, "package.json"), "utf8")
+  ) as { version: string };
+  const snapshotsDir = path.join(bundlerKitRoot, "src/runtime-snapshots");
+  const snapshotFile = selectHostRuntimeSnapshotFile(
+    packageJson.version,
+    fs.readdirSync(snapshotsDir)
+  );
+  const snapshotPath = path.join(snapshotsDir, snapshotFile);
+  return JSON.parse(
+    fs.readFileSync(snapshotPath, "utf8")
+  ) as HostRuntimeSnapshot;
+}
+
+export function selectHostRuntimeSnapshotFile(
+  targetVersion: string,
+  files: readonly string[]
+) {
+  const target = parseVersionCore(targetVersion);
+  if (!target) {
+    throw new Error(`Invalid Halo UI version: ${targetVersion}.`);
+  }
+  const selected = files
+    .map((file) => ({
+      file,
+      version: parseSnapshotFileVersion(file),
+    }))
+    .filter(
+      (
+        candidate
+      ): candidate is { file: string; version: [number, number, number] } =>
+        candidate.version !== undefined &&
+        compareVersionCore(candidate.version, target) <= 0
+    )
+    .sort((left, right) => compareVersionCore(right.version, left.version))[0];
+  if (!selected) {
+    throw new Error(
+      `No host runtime snapshot is available for Halo UI ${targetVersion}.`
+    );
+  }
+  return selected.file;
+}
+
+function parseSnapshotFileVersion(file: string) {
+  const match = /^halo-(\d+)\.(\d+)\.(\d+)\.json$/.exec(file);
+  return match
+    ? ([Number(match[1]), Number(match[2]), Number(match[3])] as const)
+    : undefined;
+}
+
+function parseVersionCore(version: string) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-|$)/.exec(version);
+  return match
+    ? ([Number(match[1]), Number(match[2]), Number(match[3])] as const)
+    : undefined;
+}
+
+function compareVersionCore(
+  left: readonly [number, number, number],
+  right: readonly [number, number, number]
+) {
+  for (let index = 0; index < left.length; index++) {
+    const difference = left[index] - right[index];
+    if (difference !== 0) {
+      return difference;
+    }
+  }
+  return 0;
+}
+
+function createRuntimeBridges(snapshot: HostRuntimeSnapshot) {
+  return Object.fromEntries(
+    Object.entries(snapshot.packages).map(([specifier, entry]) => {
+      const source = createGlobalBridgeSource(entry);
+      const hash = crypto
+        .createHash("sha256")
+        .update(source)
+        .digest("hex")
+        .slice(0, 8);
+      return [
+        specifier,
+        {
+          fileName: `${entry.runtime.bridge}.${hash}.mjs`,
+          source,
+        },
+      ];
+    })
+  );
+}
+
+function createEsmRuntimePlugin(
+  bridges: Record<string, { fileName: string; source: string }>
+): Plugin {
+  const importMap = {
+    imports: Object.fromEntries(
+      Object.entries(bridges).map(([specifier, bridge]) => [
+        specifier,
+        `${ESM_RUNTIME_PUBLIC_PATH}/${bridge.fileName}`,
+      ])
+    ),
+  };
+  return {
+    name: "halo:esm-shared-runtime",
+    enforce: "pre",
+    buildStart() {
+      for (const bridge of Object.values(bridges)) {
+        this.emitFile({
+          type: "asset",
+          fileName: `ui-assets/esm-runtime/${bridge.fileName}`,
+          source: bridge.source,
+        });
+      }
+    },
+    transformIndexHtml: {
+      order: "pre",
+      handler() {
+        return [
+          {
+            tag: "script",
+            attrs: { type: "importmap" },
+            children: JSON.stringify(importMap),
+            injectTo: "head-prepend",
+          },
+        ];
+      },
+    },
+  };
+}
+
+function createInjectExternalTagsPlugin(tags: HtmlTagDescriptor[]): Plugin {
+  return {
+    name: "halo:inject-external-library-tags",
+    enforce: "pre",
+    transformIndexHtml: {
+      order: "pre",
+      handler() {
+        return tags;
+      },
+    },
+  };
+}
 
 function computeLibraryHash(file: string) {
   const content = fs.readFileSync(path.resolve(process.cwd(), file), "utf8");

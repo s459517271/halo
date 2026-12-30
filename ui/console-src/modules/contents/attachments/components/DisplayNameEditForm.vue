@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { setFocus } from "@/formkit/utils/focus";
 import { coreApiClient, type Attachment } from "@halo-dev/api-client";
 import { Toast, VButton, VSpace } from "@halo-dev/components";
 import { useQueryClient } from "@tanstack/vue-query";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { setFocus } from "@/formkit/utils/focus";
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -64,12 +64,12 @@ async function onSubmit({ displayName }: { displayName: string }) {
       type="text"
       name="displayName"
       validation="required:trim"
-      :classes="{ outer: '!pb-0' }"
+      :help="$t('core.attachment.detail_modal.display_name_form.help')"
     ></FormKit>
   </FormKit>
   <VSpace class="mt-4">
     <VButton
-      type="secondary"
+      color="primary"
       @click="$formkit.submit('attachment-display-name-form')"
     >
       {{ $t("core.common.buttons.save") }}

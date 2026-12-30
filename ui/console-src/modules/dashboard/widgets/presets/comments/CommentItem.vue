@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import HasPermission from "@/components/permission/HasPermission.vue";
-import { formatDatetime, relativeTimeTo } from "@/utils/date";
 import CommentDetailModal from "@console/modules/contents/comments/components/CommentDetailModal.vue";
 import OwnerButton from "@console/modules/contents/comments/components/OwnerButton.vue";
 import { useContentProviderExtensionPoint } from "@console/modules/contents/comments/composables/use-content-provider-extension-point";
@@ -10,10 +8,12 @@ import {
   Dialog,
   IconExternalLinkLine,
   Toast,
+  VButton,
   VEntity,
   VEntityField,
   VStatusDot,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -45,8 +45,6 @@ const handleDelete = async () => {
     title: t("core.comment.operations.delete_comment.title"),
     description: t("core.comment.operations.delete_comment.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       try {
         await coreApiClient.content.comment.deleteComment({
@@ -84,23 +82,24 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
                 :owner="comment?.owner"
                 @click="detailModalVisible = true"
               />
-              <span class="whitespace-nowrap text-sm text-gray-900">
+              <span class="text-foreground text-sm whitespace-nowrap">
                 {{ $t("core.comment.text.commented_on") }}
               </span>
               <RouterLink
                 v-tooltip="`${subjectRefResult.label}`"
                 :to="subjectRefResult.route || $route"
-                class="inline-block max-w-md truncate text-sm font-medium text-gray-900 hover:text-gray-600"
+                class="text-foreground hover:text-foreground-muted inline-block max-w-md truncate rounded-xs text-sm font-medium"
               >
                 {{ subjectRefResult.title }}
               </RouterLink>
               <a
-                v-if="subjectRefResult.externalUrl"
-                :href="subjectRefResult.externalUrl"
+                v-if="comment.permalink || subjectRefResult.externalUrl"
+                :href="comment.permalink || subjectRefResult.externalUrl"
                 target="_blank"
-                class="invisible text-gray-600 hover:text-gray-900 group-hover:visible"
+                :aria-label="$t('core.common.buttons.open_in_new_window')"
+                class="focus-visible:ring-ring text-foreground-muted hover:text-foreground rounded-sm opacity-0 transition-all group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden"
               >
-                <IconExternalLinkLine class="h-3.5 w-3.5" />
+                <IconExternalLinkLine aria-hidden="true" class="h-3.5 w-3.5" />
               </a>
             </div>
             <component
@@ -109,18 +108,21 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
             />
             <HasPermission :permissions="['system:comments:manage']">
               <div class="flex items-center gap-3 text-xs">
-                <span
-                  class="cursor-pointer select-none text-gray-700 hover:text-gray-900"
+                <VButton
+                  size="xs"
+                  variant="ghost"
                   @click="detailModalVisible = true"
                 >
                   {{ $t("core.comment.operations.review.button") }}
-                </span>
-                <span
-                  class="cursor-pointer select-none text-gray-700 hover:text-red-600"
+                </VButton>
+                <VButton
+                  size="xs"
+                  variant="ghost"
+                  color="danger"
                   @click="handleDelete"
                 >
                   {{ $t("core.common.buttons.delete") }}
-                </span>
+                </VButton>
               </div>
             </HasPermission>
           </div>
@@ -131,7 +133,7 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
       <VEntityField v-if="!comment?.comment.spec.approved">
         <template #description>
           <VStatusDot
-            state="warning"
+            color="warning"
             animate
             :text="$t('core.comment.list.fields.pending_review')"
           />
@@ -140,15 +142,15 @@ const { data: contentProvider } = useContentProviderExtensionPoint();
       <VEntityField v-if="comment?.comment?.metadata.deletionTimestamp">
         <template #description>
           <VStatusDot
-            v-tooltip="$t('core.common.status.deleting')"
-            state="warning"
+            :label="$t('core.common.status.deleting')"
+            color="warning"
             animate
           />
         </template>
       </VEntityField>
       <VEntityField
-        v-tooltip="formatDatetime(creationTime)"
-        :description="relativeTimeTo(creationTime)"
+        v-tooltip="utils.date.format(creationTime)"
+        :description="utils.date.timeAgo(creationTime)"
       />
     </template>
   </VEntity>

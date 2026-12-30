@@ -1,13 +1,26 @@
 import BasicLayout from "@console/layouts/BasicLayout.vue";
 import { IconFolder } from "@halo-dev/components";
-import { definePlugin } from "@halo-dev/console-shared";
-import { markRaw } from "vue";
-import AttachmentList from "./AttachmentList.vue";
-import AttachmentSelectorModal from "./components/AttachmentSelectorModal.vue";
+import { definePlugin, utils } from "@halo-dev/ui-shared";
+import { defineAsyncComponent, markRaw } from "vue";
+
+declare module "vue" {
+  interface GlobalComponents {
+    AttachmentSelectorModal:
+      | (typeof import("@console/modules/contents/attachments/components/AttachmentSelectorModal.vue"))["default"]
+      | (typeof import("@uc/modules/contents/attachments/components/AttachmentSelectorModal.vue"))["default"];
+  }
+}
 
 export default definePlugin({
   components: {
-    AttachmentSelectorModal,
+    AttachmentSelectorModal: defineAsyncComponent({
+      loader: () => {
+        if (utils.permission.has(["system:attachments:manage"])) {
+          return import("@console/modules/contents/attachments/components/AttachmentSelectorModal.vue");
+        }
+        return import("@uc/modules/contents/attachments/components/AttachmentSelectorModal.vue");
+      },
+    }),
   },
   routes: [
     {
@@ -16,9 +29,10 @@ export default definePlugin({
       component: BasicLayout,
       meta: {
         title: "core.attachment.title",
+        searchable: true,
         permissions: ["system:attachments:view"],
         menu: {
-          name: "core.sidebar.menu.items.attachments",
+          name: /* @x18n-key */ "core.sidebar.menu.items.attachments",
           group: "content",
           icon: markRaw(IconFolder),
           priority: 3,
@@ -29,7 +43,7 @@ export default definePlugin({
         {
           path: "",
           name: "Attachments",
-          component: AttachmentList,
+          component: () => import("./AttachmentList.vue"),
         },
       ],
     },

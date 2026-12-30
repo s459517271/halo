@@ -1,15 +1,15 @@
 <script lang="ts" setup>
-import PostContributorList from "@/components/user/PostContributorList.vue";
-import { formatDatetime, relativeTimeTo } from "@/utils/date";
-import { usePermission } from "@/utils/permission";
-import { generateThumbnailUrl } from "@/utils/thumbnail";
 import type { ListedSinglePage, SinglePage } from "@halo-dev/api-client";
-import { consoleApiClient, coreApiClient } from "@halo-dev/api-client";
+import {
+  consoleApiClient,
+  coreApiClient,
+  GetThumbnailByUriSizeEnum,
+} from "@halo-dev/api-client";
 import {
   Dialog,
   IconAddCircle,
   IconDeleteBin,
-  IconRefreshLine,
+  IconHistoryLine,
   Toast,
   VButton,
   VCard,
@@ -18,22 +18,27 @@ import {
   VEntity,
   VEntityContainer,
   VEntityField,
+  VListToolbar,
   VLoading,
+  VPageShell,
   VPageHeader,
   VPagination,
   VSpace,
   VStatusDot,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { useQuery } from "@tanstack/vue-query";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import PostContributorList from "@/components/user/PostContributorList.vue";
 
-const { currentUserHasPermission } = usePermission();
 const { t } = useI18n();
 
 const selectedPageNames = ref<string[]>([]);
-const checkedAll = ref(false);
 const keyword = ref("");
+const canManageSinglePages = computed(() =>
+  utils.permission.has(["system:singlepages:manage"])
+);
 
 const page = ref(1);
 const size = ref(20);
@@ -72,9 +77,25 @@ const checkSelection = (singlePage: SinglePage) => {
   return selectedPageNames.value.includes(singlePage.metadata.name);
 };
 
-const handleCheckAllChange = (e: Event) => {
-  const { checked } = e.target as HTMLInputElement;
+watch(
+  () => singlePages.value,
+  (items) => {
+    if (!items || !selectedPageNames.value.length) {
+      return;
+    }
 
+    const visibleNames = new Set(items.map((item) => item.page.metadata.name));
+    const next = selectedPageNames.value.filter((name) =>
+      visibleNames.has(name)
+    );
+
+    if (next.length !== selectedPageNames.value.length) {
+      selectedPageNames.value = next;
+    }
+  }
+);
+
+const handleSelectAllChange = (checked: boolean) => {
   if (checked) {
     selectedPageNames.value =
       singlePages.value?.map((singlePage) => {
@@ -90,8 +111,6 @@ const handleDeletePermanently = async (singlePage: SinglePage) => {
     title: t("core.deleted_page.operations.delete.title"),
     description: t("core.deleted_page.operations.delete.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       await coreApiClient.content.singlePage.deleteSinglePage({
         name: singlePage.metadata.name,
@@ -108,8 +127,6 @@ const handleDeletePermanentlyInBatch = async () => {
     title: t("core.deleted_page.operations.delete_in_batch.title"),
     description: t("core.deleted_page.operations.delete_in_batch.description"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       await Promise.all(
         selectedPageNames.value.map((name) => {
@@ -130,8 +147,6 @@ const handleRecovery = async (singlePage: SinglePage) => {
   Dialog.warning({
     title: t("core.deleted_page.operations.recovery.title"),
     description: t("core.deleted_page.operations.recovery.description"),
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       await coreApiClient.content.singlePage.patchSinglePage({
         name: singlePage.metadata.name,
@@ -157,8 +172,6 @@ const handleRecoveryInBatch = async () => {
     description: t(
       "core.deleted_page.operations.recovery_in_batch.description"
     ),
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       await Promise.all(
         selectedPageNames.value.map((name) => {
@@ -190,10 +203,6 @@ const handleRecoveryInBatch = async () => {
   });
 };
 
-watch(selectedPageNames, (newValue) => {
-  checkedAll.value = newValue.length === singlePages.value?.length;
-});
-
 watch(
   () => keyword.value,
   () => {
@@ -203,69 +212,65 @@ watch(
 </script>
 
 <template>
-  <VPageHeader :title="$t('core.deleted_page.title')">
-    <template #icon>
-      <IconDeleteBin class="text-green-600" />
-    </template>
-    <template #actions>
-      <VButton :route="{ name: 'SinglePages' }" size="sm">
-        {{ $t("core.common.buttons.back") }}
-      </VButton>
-      <VButton
-        v-permission="['system:singlepages:manage']"
-        :route="{ name: 'SinglePageEditor' }"
-        type="secondary"
-      >
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.deleted_page.title')">
         <template #icon>
-          <IconAddCircle />
+          <IconDeleteBin class="text-success-strong" />
         </template>
-        {{ $t("core.common.buttons.new") }}
-      </VButton>
-    </template>
-  </VPageHeader>
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
-      <template #header>
-        <div class="block w-full bg-gray-50 px-4 py-3">
-          <div
-            class="relative flex flex-col flex-wrap items-start gap-4 sm:flex-row sm:items-center"
+        <template #actions>
+          <VButton
+            v-permission="['system:singlepages:manage']"
+            :route="{ name: 'SinglePageEditor' }"
+            color="primary"
           >
-            <div
-              v-permission="['system:singlepages:manage']"
-              class="hidden items-center sm:flex"
+            <template #icon>
+              <IconAddCircle />
+            </template>
+            {{ $t("core.common.buttons.new") }}
+          </VButton>
+        </template>
+      </VPageHeader>
+    </template>
+
+    <VCard flush>
+      <template #toolbar>
+        <VListToolbar
+          :selectable="canManageSinglePages"
+          :selected-count="selectedPageNames.length"
+          :item-count="singlePages?.length || 0"
+          :refreshing="isFetching"
+          batch-actions-placement="action-bar"
+          @select-all-change="handleSelectAllChange"
+          @clear-selection="selectedPageNames = []"
+          @refresh="refetch"
+        >
+          <template #search>
+            <SearchInput v-model="keyword" />
+          </template>
+          <template #batchActions>
+            <VButton
+              color="primary"
+              variant="soft"
+              @click="handleRecoveryInBatch"
             >
-              <input
-                v-model="checkedAll"
-                type="checkbox"
-                @change="handleCheckAllChange"
-              />
-            </div>
-            <div class="flex w-full flex-1 items-center sm:w-auto">
-              <SearchInput v-if="!selectedPageNames.length" v-model="keyword" />
-              <VSpace v-else>
-                <VButton type="danger" @click="handleDeletePermanentlyInBatch">
-                  {{ $t("core.common.buttons.delete_permanently") }}
-                </VButton>
-                <VButton type="default" @click="handleRecoveryInBatch">
-                  {{ $t("core.common.buttons.recovery") }}
-                </VButton>
-              </VSpace>
-            </div>
-            <VSpace spacing="lg" class="flex-wrap">
-              <div class="flex flex-row gap-2">
-                <div
-                  class="group cursor-pointer rounded p-1 hover:bg-gray-200"
-                  @click="refetch()"
-                >
-                  <IconRefreshLine
-                    :class="{ 'animate-spin text-gray-900': isFetching }"
-                    class="h-4 w-4 text-gray-600 group-hover:text-gray-900"
-                  />
-                </div>
-              </div>
-            </VSpace>
-          </div>
-        </div>
+              <template #icon>
+                <IconHistoryLine />
+              </template>
+              {{ $t("core.common.buttons.restore") }}
+            </VButton>
+            <VButton
+              color="danger"
+              variant="ghost"
+              @click="handleDeletePermanentlyInBatch"
+            >
+              <template #icon>
+                <IconDeleteBin />
+              </template>
+              {{ $t("core.common.buttons.delete_permanently") }}
+            </VButton>
+          </template>
+        </VListToolbar>
       </template>
       <VLoading v-if="isLoading" />
       <Transition v-else-if="!singlePages?.length" appear name="fade">
@@ -275,15 +280,15 @@ watch(
         >
           <template #actions>
             <VSpace>
-              <VButton @click="refetch">
-                {{ $t("core.common.buttons.refresh") }}
-              </VButton>
               <VButton
                 v-permission="['system:singlepages:view']"
                 :route="{ name: 'SinglePages' }"
-                type="secondary"
+                color="primary"
               >
                 {{ $t("core.common.buttons.back") }}
+              </VButton>
+              <VButton @click="refetch()">
+                {{ $t("core.common.buttons.refresh") }}
               </VButton>
             </VSpace>
           </template>
@@ -297,7 +302,7 @@ watch(
             :is-selected="checkSelection(singlePage.page)"
           >
             <template
-              v-if="currentUserHasPermission(['system:singlepages:manage'])"
+              v-if="utils.permission.has(['system:singlepages:manage'])"
               #checkbox
             >
               <input
@@ -310,12 +315,21 @@ watch(
               <VEntityField v-if="singlePage.page.spec.cover">
                 <template #description>
                   <div
-                    class="aspect-h-2 aspect-w-3 w-20 overflow-hidden rounded-md"
+                    class="relative aspect-[3/2] w-20 overflow-hidden rounded-md"
                   >
                     <img
-                      class="h-full w-full object-cover"
+                      class="absolute inset-0 size-full object-cover"
                       :src="
-                        generateThumbnailUrl(singlePage.page.spec.cover, 's')
+                        utils.attachment.getThumbnailUrl(
+                          singlePage.page.spec.cover,
+                          GetThumbnailByUriSizeEnum.S
+                        )
+                      "
+                      @error="
+                        utils.attachment.handleThumbnailError(
+                          $event,
+                          singlePage.page.spec.cover
+                        )
                       "
                     />
                   </div>
@@ -327,14 +341,14 @@ watch(
               >
                 <template #description>
                   <VSpace>
-                    <span class="text-xs text-gray-500">
+                    <span class="text-foreground-muted text-xs">
                       {{
                         $t("core.page.list.fields.visits", {
                           visits: singlePage.stats.visit || 0,
                         })
                       }}
                     </span>
-                    <span class="text-xs text-gray-500">
+                    <span class="text-foreground-muted text-xs">
                       {{
                         $t("core.page.list.fields.comments", {
                           comments: singlePage.stats.totalComment || 0,
@@ -357,8 +371,8 @@ watch(
               <VEntityField v-if="!singlePage?.page?.spec.deleted">
                 <template #description>
                   <VStatusDot
-                    v-tooltip="$t('core.common.tooltips.recovering')"
-                    state="success"
+                    :label="$t('core.common.tooltips.recovering')"
+                    color="info"
                     animate
                   />
                 </template>
@@ -366,21 +380,23 @@ watch(
               <VEntityField v-if="singlePage?.page?.metadata.deletionTimestamp">
                 <template #description>
                   <VStatusDot
-                    v-tooltip="$t('core.common.status.deleting')"
-                    state="warning"
+                    :label="$t('core.common.status.deleting')"
+                    color="warning"
                     animate
                   />
                 </template>
               </VEntityField>
               <VEntityField
                 v-if="singlePage.page.spec.publishTime"
-                v-tooltip="formatDatetime(singlePage.page.spec.publishTime)"
-                :description="relativeTimeTo(singlePage.page.spec.publishTime)"
+                v-tooltip="utils.date.format(singlePage.page.spec.publishTime)"
+                :description="
+                  utils.date.timeAgo(singlePage.page.spec.publishTime)
+                "
               >
               </VEntityField>
             </template>
             <template
-              v-if="currentUserHasPermission(['system:singlepages:manage'])"
+              v-if="utils.permission.has(['system:singlepages:manage'])"
               #dropdownItems
             >
               <VDropdownItem
@@ -390,7 +406,7 @@ watch(
                 {{ $t("core.common.buttons.delete_permanently") }}
               </VDropdownItem>
               <VDropdownItem @click="handleRecovery(singlePage.page)">
-                {{ $t("core.common.buttons.recovery") }}
+                {{ $t("core.common.buttons.restore") }}
               </VDropdownItem>
             </template>
           </VEntity>
@@ -401,15 +417,10 @@ watch(
         <VPagination
           v-model:page="page"
           v-model:size="size"
-          :page-label="$t('core.components.pagination.page_label')"
-          :size-label="$t('core.components.pagination.size_label')"
-          :total-label="
-            $t('core.components.pagination.total_label', { total: total })
-          "
           :total="total"
           :size-options="[20, 30, 50, 100]"
         />
       </template>
     </VCard>
-  </div>
+  </VPageShell>
 </template>

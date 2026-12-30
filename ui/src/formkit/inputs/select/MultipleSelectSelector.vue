@@ -1,52 +1,45 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-
+import { computed, nextTick, ref } from "vue";
 import MultipleOverflow from "./MultipleOverflow.vue";
 import MultipleOverflowItem from "./MultipleOverflowItem.vue";
 import MultipleSelect from "./MultipleSelect.vue";
 import MultipleSelectSearchInput from "./MultipleSelectSearchInput.vue";
+import type { SelectOption } from "./types";
 
 const props = withDefaults(
   defineProps<{
     sortable: boolean;
     placeholder?: string;
-    selectedOptions: Array<{
-      label: string;
-      value: string;
-    }>;
+    label?: string;
+    selectedOptions: SelectOption[];
     searchable: boolean;
+    keyword?: string;
   }>(),
   {
     placeholder: "Select...",
+    label: undefined,
+    keyword: "",
   }
 );
 
 const emit = defineEmits<{
   (event: "search", value: string): void;
   (event: "blur", value: FocusEvent): void;
-  (
-    event: "deleteItem",
-    index: number,
-    option?: {
-      label: string;
-      value: string;
-    }
-  ): void;
-  (event: "sort", value: Array<{ label: string; value: string }>): void;
+  (event: "deleteItem", index: number, option?: SelectOption): void;
+  (event: "sort", value: SelectOption[]): void;
 }>();
 
 const inputRef = ref();
-const inputValue = ref("");
 const isCombinationInput = ref(false);
 
-const handleSearch = (value: string, event?: Event) => {
-  inputValue.value = value;
-  if (event && event instanceof InputEvent) {
-    isCombinationInput.value = event.isComposing;
-  } else {
-    isCombinationInput.value = false;
-  }
+const handleSearch = (value: string) => {
   emit("search", value);
+};
+
+const handleCompositionEnd = () => {
+  nextTick(() => {
+    isCombinationInput.value = false;
+  });
 };
 
 const handleSearchInputBackspace = () => {
@@ -54,16 +47,14 @@ const handleSearchInputBackspace = () => {
   if (isCombinationInput.value) {
     return;
   }
-  if (!inputValue.value && props.selectedOptions.length > 0) {
+  if (!props.keyword && props.selectedOptions.length > 0) {
     emit("deleteItem", props.selectedOptions.length - 1);
   }
 };
 
 const showPlaceholder = computed(() => {
   return (
-    !props.selectedOptions.length &&
-    !inputValue.value &&
-    !isCombinationInput.value
+    !props.selectedOptions.length && !props.keyword && !isCombinationInput.value
   );
 });
 
@@ -94,7 +85,11 @@ const handleFocusout = (event: FocusEvent) => {
         <MultipleSelectSearchInput
           ref="inputRef"
           :searchable="searchable"
+          :aria-label="label"
+          :model-value="keyword"
           @search="handleSearch"
+          @compositionstart="isCombinationInput = true"
+          @compositionend="handleCompositionEnd"
           @keydown.backspace="handleSearchInputBackspace"
           @focusout="handleFocusout"
         ></MultipleSelectSearchInput>
@@ -103,7 +98,7 @@ const handleFocusout = (event: FocusEvent) => {
           v-if="showPlaceholder"
           class="pointer-events-none absolute inset-y-0 left-0 w-full truncate text-sm"
         >
-          <span class="w-full text-gray-400">
+          <span class="text-foreground-muted w-full">
             {{ placeholder }}
           </span>
         </span>

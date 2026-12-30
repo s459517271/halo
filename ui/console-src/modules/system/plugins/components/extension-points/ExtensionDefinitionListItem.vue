@@ -1,18 +1,20 @@
 <script lang="ts" setup>
 import {
   coreApiClient,
+  paginate,
   type ExtensionDefinition,
   type Plugin,
+  type PluginV1alpha1ApiListPluginRequest,
 } from "@halo-dev/api-client";
 import {
   IconSettings,
   VAvatar,
+  VButton,
   VEntity,
   VEntityField,
 } from "@halo-dev/components";
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
-import PluginDetailModal from "../PluginDetailModal.vue";
 
 const props = withDefaults(
   defineProps<{ extensionDefinition: ExtensionDefinition }>(),
@@ -22,11 +24,12 @@ const props = withDefaults(
 const { data: plugins } = useQuery<Plugin[]>({
   queryKey: ["extension-definition-related-plugins"],
   queryFn: async () => {
-    const { data } = await coreApiClient.plugin.plugin.listPlugin({
-      page: 0,
-      size: 0,
-    });
-    return data.items;
+    return await paginate<PluginV1alpha1ApiListPluginRequest, Plugin>(
+      (params) => coreApiClient.plugin.plugin.listPlugin(params),
+      {
+        size: 1000,
+      }
+    );
   },
 });
 
@@ -69,12 +72,16 @@ const pluginDetailModalVisible = ref(false);
     <template #end>
       <VEntityField v-if="matchedPlugin">
         <template #description>
-          <div
-            class="cursor-pointer rounded p-1 text-gray-600 transition-all hover:text-blue-600 group-hover:bg-gray-200/60"
-            @click.prevent="pluginDetailModalVisible = true"
+          <VButton
+            size="sm"
+            variant="ghost"
+            :label="$t('core.common.buttons.setting')"
+            @click="pluginDetailModalVisible = true"
           >
-            <IconSettings />
-          </div>
+            <template #icon>
+              <IconSettings />
+            </template>
+          </VButton>
         </template>
       </VEntityField>
       <slot name="end" />

@@ -1,7 +1,16 @@
-import { postLabels } from "@/constants/labels";
 import type { FormKitNode, FormKitTypeDefinition } from "@formkit/core";
-import { consoleApiClient } from "@halo-dev/api-client";
+import type { FormKitInputs } from "@formkit/inputs";
+import {
+  consoleApiClient,
+  paginate,
+  type ListedPost,
+  type PostV1alpha1ConsoleApiListPostsRequest,
+} from "@halo-dev/api-client";
+import { postLabels } from "@/constants/labels";
+import { applyDataPermissionGuard } from "@/formkit/utils/permission";
 import { select } from "./select";
+
+const requiredPermissions = ["system:posts:view", "system:posts:manage"];
 
 async function search({ page, size, keyword }) {
   const { data } = await consoleApiClient.content.post.listPosts({
@@ -32,11 +41,15 @@ async function findOptionsByValues(values: string[]) {
     return [];
   }
 
-  const { data } = await consoleApiClient.content.post.listPosts({
+  const posts = await paginate<
+    PostV1alpha1ConsoleApiListPostsRequest,
+    ListedPost
+  >((params) => consoleApiClient.content.post.listPosts(params), {
     fieldSelector: [`metadata.name=(${values.join(",")})`],
+    size: 1000,
   });
 
-  return data.items.map((post) => {
+  return posts.map((post) => {
     return {
       value: post.post.metadata.name,
       label: post.post.spec.title,
@@ -46,6 +59,10 @@ async function findOptionsByValues(values: string[]) {
 
 function optionsHandler(node: FormKitNode) {
   node.on("created", async () => {
+    if (!applyDataPermissionGuard(node, requiredPermissions)) {
+      return;
+    }
+
     node.props = {
       ...node.props,
       remote: true,
@@ -63,3 +80,12 @@ export const postSelect: FormKitTypeDefinition = {
   forceTypeProp: "select",
   features: [optionsHandler],
 };
+
+declare module "@formkit/inputs" {
+  export interface FormKitInputProps<Props extends FormKitInputs<Props>> {
+    postSelect: {
+      type: "postSelect";
+      value?: string;
+    };
+  }
+}

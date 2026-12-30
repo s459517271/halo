@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import { randomUUID } from "@/utils/id";
 import { ucApiClient } from "@halo-dev/api-client";
 import {
   Dialog,
@@ -13,15 +12,19 @@ import {
   VButton,
   VDropdown,
   VDropdownItem,
-  VTabbar,
+  VPageShell,
+  VPageHeader,
+  VSegmentedControl,
+  type SegmentedControlOption,
 } from "@halo-dev/components";
-import type {
-  DashboardWidget,
-  DashboardWidgetDefinition,
-} from "@halo-dev/console-shared";
+import {
+  utils,
+  type DashboardWidget,
+  type DashboardWidgetDefinition,
+} from "@halo-dev/ui-shared";
 import { useQueryClient } from "@tanstack/vue-query";
 import { useEventListener } from "@vueuse/core";
-import { cloneDeep, isEqual } from "lodash-es";
+import { cloneDeep, isEqual } from "es-toolkit";
 import {
   computed,
   defineComponent,
@@ -165,6 +168,16 @@ const deviceOptions = computed(() => {
   });
 });
 
+const breakpointControlOptions = computed<SegmentedControlOption<string>[]>(
+  () => {
+    return deviceOptions.value.map((option) => ({
+      value: option.id,
+      label: option.text,
+      icon: option.icon,
+    }));
+  }
+);
+
 const designContainerStyles = computed(() => {
   if (currentBreakpoint.value === "lg" && !selectBreakpoint.value) {
     return {};
@@ -181,8 +194,8 @@ const designContainerStyles = computed(() => {
   return {
     width: `${device?.pixels}px`,
     margin: "1rem auto",
-    border: "1px dashed #e0e0e0",
-    borderRadius: "0.75rem",
+    border: "1px dashed var(--ui-color-border-strong)",
+    borderRadius: "var(--ui-radius-xl)",
     padding: "2px",
   };
 });
@@ -194,7 +207,7 @@ function handleAddWidget(widgetDefinition: DashboardWidgetDefinition) {
   }, 0);
 
   const newWidget: DashboardWidget = {
-    i: randomUUID(),
+    i: utils.id.uuid(),
     x: 0,
     y: maxY + 1,
     w: widgetDefinition.defaultSize.w,
@@ -283,7 +296,6 @@ function handleShowLeaveWarning(next: () => void) {
     description: t("core.dashboard_designer.operations.back.description"),
     confirmText: t("core.dashboard_designer.operations.back.confirm_text"),
     confirmType: "danger",
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: () => {
       next();
     },
@@ -313,119 +325,126 @@ function handleCopyFromLayout(breakpoint: string) {
     ...layout.value,
     ...layoutToCopy.map((widget, index) => ({
       ...widget,
-      i: randomUUID(),
+      i: utils.id.uuid(),
       y: maxY + index + 1,
     })),
   ];
 }
 </script>
 <template>
-  <div class="page-header py-1.5">
-    <h2 class="page-header__title">
-      <IconDashboard class="mr-2 self-center" />
-      <span class="page-header__title-text">
-        {{ $t("core.dashboard_designer.title") }}
-      </span>
-    </h2>
-    <div
-      class="hidden sm:block"
-      :class="{ '!cursor-progress opacity-50': isLoading }"
-    >
-      <VTabbar
-        :active-id="selectBreakpoint"
-        :items="deviceOptions as any"
-        type="outline"
-        @change="handleBreakpointChange"
-      ></VTabbar>
-    </div>
-    <div class="page-header__actions">
-      <VButton ghost @click="handleBack">
-        {{ $t("core.common.buttons.back") }}
-      </VButton>
-      <VDropdown>
-        <VButton>
-          <template #icon>
-            <IconAddCircle />
-          </template>
-          {{ $t("core.dashboard_designer.actions.add_widget") }}
-        </VButton>
-        <template #popper>
-          <VDropdownItem @click="widgetsHubModalVisible = true">
-            <template #prefix-icon>
-              <RiBox3Line />
-            </template>
-            {{
-              $t("core.dashboard_designer.operations.open_widgets_hub.button")
-            }}
-          </VDropdownItem>
-          <VDropdown :triggers="['click']" placement="left">
-            <VDropdownItem>
-              <template #prefix-icon>
-                <RiFileCopyLine />
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.dashboard_designer.title')">
+        <template #icon>
+          <IconDashboard />
+        </template>
+        <template #center>
+          <div
+            class="hidden sm:block!"
+            :class="{ '!cursor-progress opacity-50': isLoading }"
+          >
+            <VSegmentedControl
+              :aria-label="$t('core.common.devices.label')"
+              :model-value="selectBreakpoint ?? ''"
+              :options="breakpointControlOptions"
+              @change="handleBreakpointChange"
+            />
+          </div>
+        </template>
+        <template #actions>
+          <VButton variant="ghost" @click="handleBack">
+            {{ $t("core.common.buttons.back") }}
+          </VButton>
+          <VDropdown>
+            <VButton>
+              <template #icon>
+                <IconAddCircle />
               </template>
-              {{
-                $t("core.dashboard_designer.operations.copy_from_layout.button")
-              }}
-            </VDropdownItem>
+              {{ $t("core.dashboard_designer.actions.add_widget") }}
+            </VButton>
             <template #popper>
-              <VDropdownItem
-                v-for="item in [
-                  ...deviceOptionDefinitions.filter(
-                    (item) => item.id !== currentBreakpoint
-                  ),
-                ]"
-                :key="item.id"
-                @click="handleCopyFromLayout(item.id)"
-              >
+              <VDropdownItem @click="widgetsHubModalVisible = true">
                 <template #prefix-icon>
-                  <component :is="item.icon" />
+                  <RiBox3Line />
                 </template>
-                {{ item.text }}
+                {{
+                  $t(
+                    "core.dashboard_designer.operations.open_widgets_hub.button"
+                  )
+                }}
               </VDropdownItem>
+              <VDropdown :triggers="['click']" placement="left">
+                <VDropdownItem>
+                  <template #prefix-icon>
+                    <RiFileCopyLine />
+                  </template>
+                  {{
+                    $t(
+                      "core.dashboard_designer.operations.copy_from_layout.button"
+                    )
+                  }}
+                </VDropdownItem>
+                <template #popper>
+                  <VDropdownItem
+                    v-for="item in [
+                      ...deviceOptionDefinitions.filter(
+                        (item) => item.id !== currentBreakpoint
+                      ),
+                    ]"
+                    :key="item.id"
+                    @click="handleCopyFromLayout(item.id)"
+                  >
+                    <template #prefix-icon>
+                      <component :is="item.icon" />
+                    </template>
+                    {{ item.text }}
+                  </VDropdownItem>
+                </template>
+              </VDropdown>
             </template>
           </VDropdown>
+          <VButton
+            :disabled="!hasLayoutChanged"
+            color="primary"
+            :loading="isSubmitting"
+            @click="handleSave"
+          >
+            <template #icon>
+              <IconSave />
+            </template>
+            {{ $t("core.common.buttons.save") }}
+          </VButton>
         </template>
-      </VDropdown>
-      <VButton
-        :disabled="!hasLayoutChanged"
-        type="secondary"
-        :loading="isSubmitting"
-        @click="handleSave"
-      >
-        <template #icon>
-          <IconSave />
-        </template>
-        {{ $t("core.common.buttons.save") }}
-      </VButton>
-    </div>
-  </div>
+      </VPageHeader>
+    </template>
 
-  <div class="dashboard m-4 transition-all" :style="designContainerStyles">
-    <grid-layout
-      ref="gridLayoutRef"
-      v-model:layout="layout"
-      :responsive-layouts="layouts"
-      :col-num="12"
-      :is-draggable="true"
-      :is-resizable="true"
-      :margin="[10, 10]"
-      :responsive="true"
-      :row-height="30"
-      :use-css-transforms="true"
-      :vertical-compact="true"
-      :breakpoints="{ lg: 1200, md: 996, sm: 768, xs: 480 }"
-      :cols="{ lg: 12, md: 12, sm: 6, xs: 4 }"
-      @breakpoint-changed="onBreakpointChange"
-    >
-      <WidgetEditableItem
-        v-for="item in layout"
-        :key="item.i"
-        :item="item"
-        @remove="handleRemove(item)"
-        @update="handleUpdate"
-      />
-    </grid-layout>
-  </div>
+    <div class="dashboard transition-all" :style="designContainerStyles">
+      <grid-layout
+        ref="gridLayoutRef"
+        v-model:layout="layout"
+        :responsive-layouts="layouts"
+        :col-num="12"
+        :is-draggable="true"
+        :is-resizable="true"
+        :margin="[10, 10]"
+        :responsive="true"
+        :row-height="30"
+        :use-css-transforms="true"
+        :vertical-compact="true"
+        :breakpoints="{ lg: 1200, md: 996, sm: 768, xs: 480 }"
+        :cols="{ lg: 12, md: 12, sm: 6, xs: 4 }"
+        @breakpoint-changed="onBreakpointChange"
+      >
+        <WidgetEditableItem
+          v-for="item in layout"
+          :key="item.i"
+          :item="item"
+          @remove="handleRemove(item)"
+          @update="handleUpdate"
+        />
+      </grid-layout>
+    </div>
+  </VPageShell>
   <WidgetHubModal
     v-if="widgetsHubModalVisible"
     @close="widgetsHubModalVisible = false"

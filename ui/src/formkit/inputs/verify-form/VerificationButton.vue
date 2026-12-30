@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import { i18n } from "@/locales";
 import { createMessage, type FormKitFrameworkContext } from "@formkit/core";
 import { axiosInstance } from "@halo-dev/api-client";
 import {
@@ -10,6 +9,7 @@ import {
 } from "@halo-dev/components";
 import type { PropType } from "vue";
 import { nextTick, onMounted, ref } from "vue";
+import { i18n } from "@/locales";
 
 const props = defineProps({
   context: {
@@ -115,7 +115,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div :class="context.classes.submit" class="py-4" @click="handleVerification">
+  <div :class="context.classes.submit" @click="handleVerification">
     <VButton
       v-tooltip="stateMessage.message"
       :disabled="context.node.props.buttonAttrs.disabled"
@@ -125,11 +125,11 @@ onMounted(() => {
       <template v-if="stateMessage.state !== 'default'" #icon>
         <IconCheckboxCircle
           v-if="stateMessage.state === 'success'"
-          class="h-full w-full text-green-500"
+          class="text-success-strong h-full w-full"
         />
         <IconErrorWarning
           v-else-if="stateMessage.state === 'error'"
-          class="h-full w-full text-red-500"
+          class="text-danger-strong h-full w-full"
         />
       </template>
     </VButton>

@@ -1,29 +1,19 @@
 <script lang="ts" setup>
-import type { Editor } from "@/tiptap/vue-3";
-import { Dropdown as VDropdown, vTooltip } from "floating-vue";
-import { ref, type Component } from "vue";
+import { VPopover } from "@halo-dev/components";
+import { shallowRef, type Component } from "vue";
+import { useHaloKeyboardShortcut } from "@/composables/use-halo-keyboard-shortcut";
+import type { Editor } from "@/tiptap";
+import type { BubbleItemComponentProps } from "@/types";
+import KeyboardShortcutTooltip from "../keyboard-shortcuts/KeyboardShortcutTooltip.vue";
+import BubbleButton from "./BubbleButton.vue";
 
-const props = withDefaults(
-  defineProps<{
-    editor: Editor;
-    isActive?: ({ editor }: { editor: Editor }) => boolean;
-    visible?: ({ editor }: { editor: Editor }) => boolean;
-    icon?: Component;
-    iconStyle?: string;
-    title?: string;
-    action?: ({ editor }: { editor: Editor }) => Component | void;
-  }>(),
-  {
-    isActive: () => false,
-    visible: () => true,
-    title: undefined,
-    action: undefined,
-    icon: undefined,
-    iconStyle: undefined,
-  }
-);
+const props = withDefaults(defineProps<BubbleItemComponentProps>(), {
+  isActive: () => false,
+  visible: () => true,
+});
 
-const componentRef = ref<Component | void>();
+const componentRef = shallowRef<Component | void>();
+const shortcut = useHaloKeyboardShortcut(props.editor, () => props.shortcutId);
 const handleBubbleItemClick = (editor: Editor) => {
   if (!props.action) {
     return;
@@ -33,51 +23,43 @@ const handleBubbleItemClick = (editor: Editor) => {
     componentRef.value = callback;
   }
 };
+
+function onOpenUpdate(value: boolean) {
+  if (!value) {
+    componentRef.value = undefined;
+  }
+}
 </script>
 
 <template>
-  <VDropdown
-    class="inline-flex"
-    :triggers="[]"
-    :auto-hide="true"
-    :shown="!!componentRef"
-    :distance="10"
-    @hide="componentRef = undefined"
+  <VPopover
+    v-if="visible({ editor })"
+    :open="!!componentRef"
+    :offset="10"
+    @update:open="onOpenUpdate"
   >
-    <button
-      v-if="visible({ editor })"
-      v-tooltip="{
-        content: title,
-        distance: 8,
-        delay: {
-          show: 0,
-        },
-      }"
-      :class="{ 'bg-gray-200 !text-black': isActive({ editor }) }"
-      :title="title"
-      class="rounded-md p-2 text-lg text-gray-600 hover:bg-gray-100"
-      @click="handleBubbleItemClick(editor)"
-    >
-      <component :is="icon" :style="iconStyle" class="h-5 w-5" />
-    </button>
-    <template #popper>
-      <div
-        class="relative max-h-72 w-96 overflow-hidden overflow-y-auto rounded-md bg-white p-1 shadow"
+    <div class="inline-flex">
+      <KeyboardShortcutTooltip
+        v-slot="tooltipProps"
+        :title="title"
+        :shortcut="shortcut?.keys[0]"
       >
-        <KeepAlive>
-          <component :is="componentRef" v-bind="props"></component>
-        </KeepAlive>
-      </div>
+        <BubbleButton
+          :title="tooltipProps.ariaLabel"
+          :is-active="isActive({ editor })"
+          custom-tooltip
+          @click.stop="handleBubbleItemClick(editor)"
+        >
+          <template #icon>
+            <component :is="icon" :style="iconStyle" class="size-5" />
+          </template>
+        </BubbleButton>
+      </KeyboardShortcutTooltip>
+    </div>
+    <template #content>
+      <KeepAlive>
+        <component :is="componentRef" v-bind="props"></component>
+      </KeepAlive>
     </template>
-  </VDropdown>
+  </VPopover>
 </template>
-<style>
-.v-popper__popper.v-popper__popper--show-from .v-popper__wrapper {
-  transform: scale(0.9);
-}
-
-.v-popper__popper.v-popper__popper--show-to .v-popper__wrapper {
-  transform: none;
-  transition: transform 0.1s;
-}
-</style>

@@ -1,8 +1,11 @@
 import de.undercouch.gradle.tasks.download.Download
+import groovy.json.JsonOutput
 import org.gradle.crypto.checksum.Checksum
+import org.springframework.boot.gradle.tasks.bundling.BootBuildImage
+import org.springframework.boot.gradle.tasks.bundling.BootJar
+import org.springframework.util.StringUtils
 
 plugins {
-    id "checkstyle"
     id 'java'
     id 'idea'
     id 'jacoco'
@@ -14,6 +17,7 @@ plugins {
     alias(libs.plugins.checksum)
     alias(libs.plugins.springdoc.openapi)
     alias(libs.plugins.versions)
+    alias(libs.plugins.spotless)
 }
 
 group = 'run.halo.app'
@@ -35,17 +39,8 @@ idea {
     }
 }
 
-checkstyle {
-    toolVersion = "9.3"
-    showViolations = false
-    ignoreFailures = false
-}
-
 repositories {
     mavenCentral()
-
-    maven { url = 'https://repo.spring.io/milestone' }
-    maven { url = 'https://s01.oss.sonatype.org/content/repositories/snapshots' }
 }
 
 
@@ -68,8 +63,9 @@ bootJar {
     archiveBaseName = 'halo'
     manifest {
         attributes 'Implementation-Title': 'Halo Application',
-                'Implementation-Vendor': 'Halo OSS Team'
+        'Implementation-Vendor': 'Halo OSS Team'
     }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 gitProperties {
@@ -81,20 +77,16 @@ tasks.named('jar') {
 }
 
 dependencies {
-    implementation(project(':api')) {
-        exclude group: 'org.thymeleaf', module: 'thymeleaf-spring6'
-    }
-    implementation 'org.thymeleaf:thymeleaf'
-    // Fix https://github.com/halo-dev/halo/issues/7289
-    // Build from https://github.com/halo-dev/thymeleaf/commit/097a51cbaae114c87973e5de4ae9b88115976221
-    implementation files('libs/thymeleaf-spring6-3.1.4-rc.1+halo.2.21.6.jar')
-
+    implementation project(':api')
+    implementation libs.r2dbc.migrate.starter
+    implementation libs.json.schema.validator
     annotationProcessor platform(project(':platform:application'))
 
     annotationProcessor "org.springframework.boot:spring-boot-configuration-processor"
     annotationProcessor "org.springframework:spring-context-indexer"
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-webtestclient'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'io.projectreactor:reactor-test'
 
@@ -103,7 +95,7 @@ dependencies {
     annotationProcessor 'com.github.therapi:therapi-runtime-javadoc-scribe'
 
     // webjars
-    runtimeOnly 'org.webjars.npm:jsencrypt:3.3.2'
+    runtimeOnly 'org.webjars.npm:jsencrypt:3.5.4'
     runtimeOnly 'org.webjars.npm:normalize.css:8.0.1'
 }
 
@@ -114,16 +106,21 @@ tasks.register('createChecksums', Checksum) {
     checksumAlgorithm = Checksum.Algorithm.SHA256
 }
 
-tasks.register('copyUiDist', Copy) {
-    from project(':ui').layout.buildDirectory.dir('dist')
-    into layout.buildDirectory.dir('resources/main')
-    configure {
-        mustRunAfter project(':ui').tasks.named('build')
+tasks.register('copyUiDist', Sync) {
+    // -PuiDev serves the single-origin UI diagnostics build.
+    if (project.hasProperty('uiDev')) {
+        dependsOn ':ui:doBuildDev'
+        from project(':ui').layout.buildDirectory.dir('dist-dev/ui')
+    } else {
+        from project(':ui').layout.buildDirectory.dir('dist/ui')
+        mustRunAfter ':ui:doBuild'
     }
+    into layout.buildDirectory.dir('resources/main/ui')
 }
 
-tasks.named('processResources', ProcessResources) {
+tasks.named('classes') {
     dependsOn tasks.named('copyUiDist')
+    mustRunAfter tasks.named('downloadPluginPresets')
 }
 
 tasks.named('build') {
@@ -143,54 +140,182 @@ tasks.named('jacocoTestReport', JacocoReport) {
     }
 }
 
-ext.presetPluginUrls = [
-        'https://github.com/halo-dev/plugin-comment-widget/releases/download/v3.0.0/plugin-comment-widget-3.0.0.jar'  : 'plugin-comment-widget.jar',
-        'https://github.com/halo-dev/plugin-search-widget/releases/download/v1.7.0/plugin-search-widget-1.7.0.jar'    : 'plugin-search-widget.jar',
-        'https://github.com/halo-dev/plugin-sitemap/releases/download/v1.1.2/plugin-sitemap-1.1.2.jar'                : 'plugin-sitemap.jar',
-        'https://github.com/halo-dev/plugin-feed/releases/download/v1.5.0/plugin-feed-1.5.0.jar'                      : 'plugin-feed.jar',
+tasks.register('downloadPluginPresets', Download) {
+    def presetPlugins = [
+        [
+            url       : 'https://github.com/halo-dev/plugin-comment-widget/releases/download/v3.6.0/plugin-comment-widget-3.6.0.jar',
+            filename  : 'plugin-comment-widget.jar',
+            autoEnable: true,
+        ],
+        [
+            url       : 'https://github.com/halo-dev/plugin-search-widget/releases/download/v1.8.0/plugin-search-widget-1.8.0.jar',
+            filename  : 'plugin-search-widget.jar',
+            autoEnable: true,
+        ],
+        [
+            url       : 'https://github.com/halo-dev/plugin-sitemap/releases/download/v1.4.0/plugin-sitemap-1.4.0.jar',
+            filename  : 'plugin-sitemap.jar',
+            autoEnable: true,
+        ],
+        [
+            url       : 'https://github.com/halo-dev/plugin-feed/releases/download/v1.5.0/plugin-feed-1.5.0.jar',
+            filename  : 'plugin-feed.jar',
+            autoEnable: true,
+        ],
+        [
+            url       : 'https://github.com/halo-sigs/plugin-shiki/releases/download/v1.5.2/plugin-shiki-1.5.2.jar',
+            filename  : 'plugin-shiki.jar',
+            autoEnable: true,
+        ],
+        [
+            url       : 'https://github.com/halo-sigs/plugin-editor-hyperlink-card/releases/download/v1.10.0/plugin-editor-hyperlink-card-1.10.0.jar',
+            filename  : 'plugin-editor-hyperlink-card.jar',
+            autoEnable: true,
+        ],
+        [
+            url       : 'https://github.com/halo-dev/plugin-ai-foundation/releases/download/v1.5.0/plugin-ai-foundation-1.5.0.jar',
+            filename  : 'plugin-ai-foundation.jar',
+            autoEnable: true,
+        ],
+        [
+            url       : 'https://github.com/halo-dev/plugin-ai-page-builder/releases/download/v1.4.0/plugin-ai-page-builder-1.4.0.jar',
+            filename  : 'plugin-ai-page-builder.jar',
+            autoEnable: true,
+        ],
+        [
+            url       : 'https://github.com/halo-dev/plugin-mcp-server/releases/download/v1.7.0/plugin-mcp-server-1.7.0.jar',
+            filename  : 'plugin-mcp-server.jar',
+            autoEnable: true,
+        ],
 
         // Currently, plugin-app-store is not open source, so we need to download it from the official website.
-        // Please see https://github.com/halo-dev/plugin-app-store/issues/55
-        // https://www.halo.run/store/apps/app-VYJbF
-        'https://www.halo.run/store/apps/app-VYJbF/releases/download/app-release-uadbam6p/assets/app-release-uadbam6p-kwbir0ge': 'appstore.jar',
-]
-
-tasks.register('downloadPluginPresets', Download) {
-    doFirst {
-        delete 'src/main/resources/presets/plugins'
-    }
-
-    src presetPluginUrls.keySet()
-
-    dest 'src/main/resources/presets/plugins'
-
+        [
+            url       : 'https://www.halo.run/store/apps/app-VYJbF/releases/download/app-release-mk7woqum/assets/app-release-mk7woqum-qu4r6jvx',
+            filename  : 'appstore.jar',
+            autoEnable: true,
+        ],
+        [
+            url       : 'https://github.com/halo-sigs/plugin-bytemd/releases/download/v1.11.0/plugin-bytemd-1.11.0.jar',
+            filename  : 'plugin-bytemd.jar',
+            autoEnable: true,
+        ],
+    ]
+    def presetPluginUrls = presetPlugins.collectEntries { [it.url, it.filename] }
+    def presetPluginsDest = layout.buildDirectory.dir('resources/main/presets/plugins')
+    src presetPlugins*.url
+    dest presetPluginsDest
     eachFile { f ->
         f.name = presetPluginUrls[f.sourceURL.toString()]
+    }
+    doLast {
+        def presetOptions = presetPlugins.collectEntries {
+            [(it.filename): [autoEnable: it.autoEnable]]
+        }
+        presetPluginsDest.get().file('presets.json').asFile.text =
+            JsonOutput.prettyPrint(JsonOutput.toJson(presetOptions))
     }
 }
 
 openApi {
     outputDir = file("$rootDir/api-docs/openapi/v3_0")
+    waitTimeInSeconds = 60
     groupedApiMappings = [
-            'http://localhost:8091/v3/api-docs/apis_aggregated.api_v1alpha1': 'aggregated.json',
-            'http://localhost:8091/v3/api-docs/apis_public.api_v1alpha1'    : 'apis_public.api_v1alpha1.json',
-            'http://localhost:8091/v3/api-docs/apis_console.api_v1alpha1'   : 'apis_console.api_v1alpha1.json',
-            'http://localhost:8091/v3/api-docs/apis_uc.api_v1alpha1'        : 'apis_uc.api_v1alpha1.json',
-            'http://localhost:8091/v3/api-docs/apis_extension.api_v1alpha1' : 'apis_extension.api_v1alpha1.json',
+        'http://localhost:8091/v3/api-docs/apis_aggregated.api_v1alpha1': 'aggregated.json',
+        'http://localhost:8091/v3/api-docs/apis_public.api_v1alpha1'    : 'apis_public.api_v1alpha1.json',
+        'http://localhost:8091/v3/api-docs/apis_console.api_v1alpha1'   : 'apis_console.api_v1alpha1.json',
+        'http://localhost:8091/v3/api-docs/apis_uc.api_v1alpha1'        : 'apis_uc.api_v1alpha1.json',
+        'http://localhost:8091/v3/api-docs/apis_extension.api_v1alpha1' : 'apis_extension.api_v1alpha1.json',
     ]
     customBootRun {
-        args = ['--server.port=8091',
-                '--spring.profiles.active=doc',
-                "--halo.work-dir=${layout.buildDirectory.get()}/tmp/workdir-for-generating-apidocs"]
+        args = [
+            '--server.port=8091',
+            '--spring.profiles.active=doc',
+            "--halo.work-dir=${layout.buildDirectory.get()}/tmp/workdir-for-generating-apidocs"
+        ]
     }
 }
 
-tasks.named('forkedSpringBootRun') {
-    dependsOn ':api:jar'
-}
-
 tasks.named('generateOpenApiDocs') {
+    dependsOn ':api:jar'
     outputs.upToDateWhen {
         false
+    }
+}
+
+def branchProvider = providers.exec { commandLine 'git', 'rev-parse', '--abbrev-ref', 'HEAD' }
+.standardOutput
+.asText
+.map { it.trim().replaceAll("/", "-") }
+def abbreviatedIdProvider = providers.exec { commandLine 'git', 'rev-parse', '--short', 'HEAD' }
+.standardOutput
+.asText
+.map { it.trim() }
+
+def isRelease = project.hasProperty('release') && Boolean.parseBoolean(project.property('release').toString())
+def repoProvider = providers.provider { isRelease ? 'halo' : 'halo-dev' }
+def tagProvider = providers.provider {
+    isRelease ? "${project.version}-cnb" : abbreviatedIdProvider.map { "sha-${it}-cnb" }.get()
+}
+def branchTagProvider = branchProvider.map { "${it}-cnb" }
+def archiveFileProvider = tasks.named('bootJar', BootJar).<RegularFile> flatMap { it.archiveFile }
+
+tasks.register('publishToGhcr', BootBuildImage) {
+    def ghcrUserProvider = providers.environmentVariable('GHCR_USERNAME')
+    def ghcrTokenProvider = providers.environmentVariable('GHCR_TOKEN')
+
+    group = 'publishing'
+    description = 'Build and publish the Docker image to GitHub Container Registry.'
+    imageName = "ghcr.io/halo-dev/${repoProvider.get()}:${tagProvider.get()}"
+    publish = ghcrTokenProvider.map { StringUtils.hasText(it) }.orElse(false)
+    if (!isRelease) {
+        tags.add("ghcr.io/halo-dev/${repoProvider.get()}:${branchTagProvider.get()}")
+    }
+    docker {
+        publishRegistry {
+            username = ghcrUserProvider
+            password = ghcrTokenProvider
+        }
+    }
+    archiveFile.set(archiveFileProvider)
+}
+
+tasks.register('publishToDockerHub', BootBuildImage) {
+    def dockerUserProvider = providers.environmentVariable('DOCKER_USERNAME')
+    def dockerTokenProvider = providers.environmentVariable('DOCKER_TOKEN')
+    group = 'publishing'
+    description = 'Build and publish the Docker image to Docker Hub.'
+    imageName = "halohub/${repoProvider.get()}:${tagProvider.get()}"
+    publish = dockerTokenProvider.map { StringUtils.hasText(it) }.orElse(false)
+    if (!isRelease) {
+        tags.add("halohub/${repoProvider.get()}:${branchTagProvider.get()}")
+    }
+    docker {
+        publishRegistry {
+            username = dockerUserProvider
+            password = dockerTokenProvider
+        }
+    }
+    archiveFile.set(archiveFileProvider)
+}
+
+tasks.register('publishToAllRegistries') {
+    group = 'publishing'
+    description = 'Build and publish the Docker image to all configured registries.'
+    dependsOn tasks.named('publishToGhcr'), tasks.named('publishToDockerHub')
+}
+
+spotless {
+    java {
+        palantirJavaFormat("2.90.0").formatJavadoc(true)
+    }
+    sql {
+        target 'src/**/*.sql'
+        dbeaver()
+    }
+    format 'webResources', {
+        target 'src/main/resources/templates/**/*.html',
+            'src/main/resources/static/styles/**/*.css',
+            'src/main/resources/static/js/**/*.js'
+        prettier().config(['tabWidth': 2, 'printWidth': 120])
     }
 }

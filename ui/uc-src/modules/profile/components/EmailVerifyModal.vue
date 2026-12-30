@@ -1,17 +1,16 @@
 <script lang="ts" setup>
-import { useUserStore } from "@/stores/user";
 import type { VerifyCodeRequest } from "@halo-dev/api-client";
-import { consoleApiClient } from "@halo-dev/api-client";
+import { ucApiClient } from "@halo-dev/api-client";
 import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
-import { useMutation, useQueryClient } from "@tanstack/vue-query";
+import { stores } from "@halo-dev/ui-shared";
+import { useMutation } from "@tanstack/vue-query";
 import { useIntervalFn } from "@vueuse/shared";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
-const queryClient = useQueryClient();
 const { t } = useI18n();
 
-const { currentUser, fetchCurrentUser } = useUserStore();
+const { currentUser, fetchCurrentUser } = stores.currentUser();
 
 const emit = defineEmits<{
   (event: "close"): void;
@@ -35,7 +34,7 @@ const { pause, resume, isActive } = useIntervalFn(
   }
 );
 
-const email = ref(currentUser?.spec.email);
+const email = ref(currentUser?.user?.spec.email);
 
 const { mutate: sendVerifyCode, isLoading: isSending } = useMutation({
   mutationKey: ["send-verify-code"],
@@ -48,7 +47,7 @@ const { mutate: sendVerifyCode, isLoading: isSending } = useMutation({
       );
       throw new Error("email is empty");
     }
-    return await consoleApiClient.user.sendEmailVerificationCode({
+    return await ucApiClient.user.currentUser.sendMyEmailVerificationCode({
       emailVerifyRequest: {
         email: email.value,
       },
@@ -80,7 +79,7 @@ const sendVerifyCodeButtonText = computed(() => {
 const { mutate: verifyEmail, isLoading: isVerifying } = useMutation({
   mutationKey: ["verify-email"],
   mutationFn: async ({ password, code }: VerifyCodeRequest) => {
-    return await consoleApiClient.user.verifyEmail({
+    return await ucApiClient.user.currentUser.verifyMyEmail({
       verifyCodeRequest: {
         password,
         code,
@@ -91,7 +90,6 @@ const { mutate: verifyEmail, isLoading: isVerifying } = useMutation({
     Toast.success(
       t("core.uc_profile.email_verify_modal.operations.verify.toast_success")
     );
-    queryClient.invalidateQueries({ queryKey: ["user-detail"] });
     fetchCurrentUser();
     modal.value?.close();
   },
@@ -106,7 +104,7 @@ function handleVerify({ password, code }: VerifyCodeRequest) {
   <VModal
     ref="modal"
     :title="
-      currentUser?.spec.emailVerified
+      currentUser?.user.spec.emailVerified
         ? $t('core.uc_profile.email_verify_modal.titles.modify')
         : $t('core.uc_profile.email_verify_modal.titles.verify')
     "
@@ -122,7 +120,7 @@ function handleVerify({ password, code }: VerifyCodeRequest) {
         v-model="email"
         type="email"
         :label="
-          currentUser?.spec.emailVerified
+          currentUser?.user.spec.emailVerified
             ? $t('core.uc_profile.email_verify_modal.fields.new_email.label')
             : $t('core.uc_profile.email_verify_modal.fields.email.label')
         "
@@ -139,8 +137,9 @@ function handleVerify({ password, code }: VerifyCodeRequest) {
           <VButton
             :loading="isSending"
             :disabled="isActive"
-            class="rounded-none border-y-0 border-l border-r-0 tabular-nums"
-            @click="sendVerifyCode"
+            class="mr-[3px] tabular-nums"
+            size="xs"
+            @click="sendVerifyCode()"
           >
             {{ sendVerifyCodeButtonText }}
           </VButton>
@@ -158,7 +157,7 @@ function handleVerify({ password, code }: VerifyCodeRequest) {
       <VSpace>
         <VButton
           :loading="isVerifying"
-          type="secondary"
+          color="primary"
           @click="$formkit.submit('email-verify-form')"
         >
           {{ $t("core.common.buttons.verify") }}

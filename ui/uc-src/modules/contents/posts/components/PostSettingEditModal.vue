@@ -1,10 +1,11 @@
 <script lang="ts" setup>
-import { toDatetimeLocal } from "@/utils/date";
 import type { Post } from "@halo-dev/api-client";
 import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { usePostUpdateMutate } from "@uc/modules/contents/posts/composables/use-post-update-mutate";
-import { ref } from "vue";
+import { ref, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
+import type AnnotationsForm from "@/components/form/AnnotationsForm.vue";
 import type { PostFormState } from "../types";
 import PostSettingForm from "./PostSettingForm.vue";
 
@@ -26,9 +27,29 @@ const modal = ref<InstanceType<typeof VModal> | null>(null);
 
 const { mutateAsync, isLoading } = usePostUpdateMutate();
 
+const annotationsFormRef =
+  useTemplateRef<InstanceType<typeof AnnotationsForm>>("annotationsFormRef");
+
 async function onSubmit(data: PostFormState) {
+  await annotationsFormRef.value?.handleSubmit();
+
+  const { customAnnotations, annotations, customFormInvalid, specFormInvalid } =
+    annotationsFormRef.value || {};
+
+  if (customFormInvalid || specFormInvalid) {
+    return;
+  }
+
   const postToUpdate: Post = {
     ...props.post,
+    metadata: {
+      ...props.post.metadata,
+      annotations: {
+        ...(props.post.metadata.annotations || {}),
+        ...annotations,
+        ...customAnnotations,
+      },
+    },
     spec: {
       ...props.post.spec,
       allowComment: data.allowComment,
@@ -38,7 +59,6 @@ async function onSubmit(data: PostFormState) {
         autoGenerate: data.excerptAutoGenerate,
         raw: data.excerptRaw,
       },
-      pinned: data.pinned,
       publishTime: data.publishTime,
       slug: data.slug,
       tags: data.tags,
@@ -72,9 +92,8 @@ async function onSubmit(data: PostFormState) {
         tags: post.spec.tags,
         allowComment: post.spec.allowComment,
         visible: post.spec.visible,
-        pinned: post.spec.pinned,
         publishTime: post.spec.publishTime
-          ? toDatetimeLocal(post.spec.publishTime)
+          ? utils.date.toDatetimeLocal(post.spec.publishTime)
           : undefined,
         excerptAutoGenerate: post.spec.excerpt.autoGenerate,
         excerptRaw: post.spec.excerpt.raw,
@@ -84,16 +103,40 @@ async function onSubmit(data: PostFormState) {
       @submit="onSubmit"
     />
 
+    <div class="py-5">
+      <div class="border-border border-t"></div>
+    </div>
+
+    <div class="md:grid! md:grid-cols-4 md:gap-6">
+      <div class="md:col-span-1">
+        <div class="sticky top-0">
+          <span class="text-foreground text-base font-medium">
+            {{ $t("core.post.settings.groups.annotations") }}
+          </span>
+        </div>
+      </div>
+      <div class="divide-border mt-5 divide-y md:col-span-3 md:mt-0!">
+        <AnnotationsForm
+          :key="post.metadata.name"
+          ref="annotationsFormRef"
+          :value="post.metadata.annotations || {}"
+          kind="Post"
+          :form-data="post"
+          group="content.halo.run"
+        />
+      </div>
+    </div>
+
     <template #footer>
       <VSpace>
         <VButton
           :loading="isLoading"
-          type="secondary"
+          color="primary"
           @click="$formkit.submit('post-setting-form')"
         >
           {{ $t("core.common.buttons.save") }}
         </VButton>
-        <VButton type="default" @click="modal?.close()">
+        <VButton color="neutral" @click="modal?.close()">
           {{ $t("core.common.buttons.close") }}
         </VButton>
       </VSpace>

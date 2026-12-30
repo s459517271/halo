@@ -1,26 +1,21 @@
 <script lang="ts" setup>
-import { usePluginModuleStore } from "@/stores/plugin";
-import { usePermission } from "@/utils/permission";
 import type { Plugin } from "@halo-dev/api-client";
-import { VButton, VModal, VTabbar } from "@halo-dev/components";
-import type { PluginInstallationTab } from "@halo-dev/console-shared";
-import { useRouteQuery } from "@vueuse/router";
+import { VButton, VLoading, VModal, VTabbar } from "@halo-dev/components";
+import { utils, type PluginInstallationTab } from "@halo-dev/ui-shared";
 import {
   computed,
-  markRaw,
-  nextTick,
+  defineAsyncComponent,
   onMounted,
   provide,
   ref,
+  shallowRef,
   toRefs,
   type Ref,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import LocalUpload from "./installation-tabs/LocalUpload.vue";
-import RemoteDownload from "./installation-tabs/RemoteDownload.vue";
+import { usePluginModuleStore } from "@/stores/plugin";
 
 const { t } = useI18n();
-const { currentUserHasPermission } = usePermission();
 
 const props = withDefaults(
   defineProps<{
@@ -40,17 +35,23 @@ provide<Ref<Plugin | undefined>>("pluginToUpgrade", pluginToUpgrade);
 
 const modal = ref<InstanceType<typeof VModal> | null>(null);
 
-const tabs = ref<PluginInstallationTab[]>([
+const tabs = shallowRef<PluginInstallationTab[]>([
   {
     id: "local",
     label: t("core.plugin.upload_modal.tabs.local"),
-    component: markRaw(LocalUpload),
+    component: defineAsyncComponent({
+      loader: () => import("./installation-tabs/LocalUpload.vue"),
+      loadingComponent: VLoading,
+    }),
     priority: 10,
   },
   {
     id: "remote",
     label: t("core.plugin.upload_modal.tabs.remote.title"),
-    component: markRaw(RemoteDownload),
+    component: defineAsyncComponent({
+      loader: () => import("./installation-tabs/RemoteDownload.vue"),
+      loadingComponent: VLoading,
+    }),
     priority: 20,
   },
 ]);
@@ -63,19 +64,6 @@ const modalTitle = computed(() => {
         display_name: props.pluginToUpgrade.spec.displayName,
       })
     : t("core.plugin.upload_modal.titles.install");
-});
-
-// handle remote download url from route
-const routeRemoteDownloadUrl = useRouteQuery<string | null>(
-  "remote-download-url"
-);
-
-onMounted(() => {
-  if (routeRemoteDownloadUrl.value) {
-    nextTick(() => {
-      activeTabId.value = "remote";
-    });
-  }
 });
 
 const { pluginModules } = usePluginModuleStore();
@@ -94,7 +82,7 @@ onMounted(async () => {
 
       tabs.value.push(
         ...items.filter((item) => {
-          return currentUserHasPermission(item.permissions);
+          return utils.permission.has(item.permissions || []);
         })
       );
     } catch (error) {
@@ -125,7 +113,7 @@ onMounted(async () => {
           return { label: tab.label, id: tab.id };
         })
       "
-      type="outline"
+      variant="outline"
     />
     <div class="mt-2">
       <template v-for="tab in tabs" :key="tab.id">

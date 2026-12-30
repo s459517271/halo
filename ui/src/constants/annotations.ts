@@ -8,6 +8,7 @@ export enum rbacAnnotations {
   MODULE = "rbac.authorization.halo.run/module",
   ROLE_NAMES = "rbac.authorization.halo.run/role-names",
   DISPLAY_NAME = "rbac.authorization.halo.run/display-name",
+  DESCRIPTION = "rbac.authorization.halo.run/description",
   DEPENDENCIES = "rbac.authorization.halo.run/dependencies",
   AVATAR_ATTACHMENT_NAME = "halo.run/avatar-attachment-name",
   LAST_AVATAR_ATTACHMENT_NAME = "halo.run/last-avatar-attachment-name",
@@ -32,12 +33,4 @@ export enum patAnnotations {
 // Secret
 export enum secretAnnotations {
   DESCRIPTION = "secret.halo.run/description",
-}
-
-// storage
-export enum storageAnnotations {
-  URI = "storage.halo.run/uri",
-
-  // Frontend custom annotations, for retry operation
-  RETRY_TIMESTAMP = "storage.halo.run/retry-timestamp",
 }

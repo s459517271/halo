@@ -2,8 +2,8 @@ package run.halo.app.core.endpoint.console;
 
 import static org.springdoc.core.fn.builders.apiresponse.Builder.responseBuilder;
 import static org.springdoc.core.fn.builders.parameter.Builder.parameterBuilder;
-import static run.halo.app.extension.index.query.QueryFactory.contains;
-import static run.halo.app.extension.index.query.QueryFactory.or;
+import static run.halo.app.extension.index.query.Queries.contains;
+import static run.halo.app.extension.index.query.Queries.or;
 import static run.halo.app.extension.router.QueryParamBuildUtil.sortParameter;
 
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -28,7 +28,7 @@ import run.halo.app.extension.router.IListRequest;
 import run.halo.app.extension.router.SortableRequest;
 
 /**
- * post tag endpoint.
+ * Console endpoint for listing post tags.
  *
  * @author LIlGG
  */
@@ -43,26 +43,23 @@ public class TagEndpoint implements CustomEndpoint {
     public RouterFunction<ServerResponse> endpoint() {
         var tag = "TagV1alpha1Console";
         return SpringdocRouteBuilder.route()
-            .GET("tags", this::listTag, builder -> {
+                .GET("tags", this::listTag, builder -> {
                     builder.operationId("ListPostTags")
-                        .description("List Post Tags.")
-                        .tag(tag)
-                        .response(
-                            responseBuilder()
-                                .implementation(ListResult.generateGenericClass(Tag.class))
-                        );
+                            .description("List post tags with pagination, sorting, and keyword filtering.")
+                            .tag(tag)
+                            .response(responseBuilder().implementation(ListResult.generateGenericClass(Tag.class)));
                     TagQuery.buildParameters(builder);
-                }
-            )
-            .build();
+                })
+                .build();
     }
 
     Mono<ServerResponse> listTag(ServerRequest request) {
         var tagQuery = new TagQuery(request);
-        return client.listBy(Tag.class, tagQuery.toListOptions(),
-                PageRequestImpl.of(tagQuery.getPage(), tagQuery.getSize(), tagQuery.getSort())
-            )
-            .flatMap(tags -> ServerResponse.ok().bodyValue(tags));
+        return client.listBy(
+                        Tag.class,
+                        tagQuery.toListOptions(),
+                        PageRequestImpl.of(tagQuery.getPage(), tagQuery.getSize(), tagQuery.getSort()))
+                .flatMap(tags -> ServerResponse.ok().bodyValue(tags));
     }
 
     public static class TagQuery extends SortableRequest {
@@ -72,31 +69,27 @@ public class TagEndpoint implements CustomEndpoint {
         }
 
         public Optional<String> getKeyword() {
-            return Optional.ofNullable(queryParams.getFirst("keyword"))
-                .filter(StringUtils::hasText);
+            return Optional.ofNullable(queryParams.getFirst("keyword")).filter(StringUtils::hasText);
         }
 
         @Override
         public ListOptions toListOptions() {
             var builder = ListOptions.builder(super.toListOptions());
-            getKeyword().ifPresent(keyword -> builder.andQuery(
-                or(
-                    contains("spec.displayName", keyword),
-                    contains("spec.slug", keyword)
-                )
-            ));
+            getKeyword()
+                    .ifPresent(keyword -> builder.andQuery(
+                            or(contains("spec.displayName", keyword), contains("spec.slug", keyword))));
             return builder.build();
         }
 
         public static void buildParameters(Builder builder) {
             IListRequest.buildParameters(builder);
             builder.parameter(sortParameter())
-                .parameter(parameterBuilder()
-                    .in(ParameterIn.QUERY)
-                    .name("keyword")
-                    .description("Post tags filtered by keyword.")
-                    .implementation(String.class)
-                    .required(false));
+                    .parameter(parameterBuilder()
+                            .in(ParameterIn.QUERY)
+                            .name("keyword")
+                            .description("Keyword used to match the tag display name or slug.")
+                            .implementation(String.class)
+                            .required(false));
         }
     }
 }

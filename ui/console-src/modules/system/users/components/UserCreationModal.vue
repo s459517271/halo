@@ -2,17 +2,15 @@
 // core libs
 import type { CreateUserRequest } from "@halo-dev/api-client";
 import { consoleApiClient } from "@halo-dev/api-client";
+import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
+import { useQueryClient } from "@tanstack/vue-query";
 import { onMounted, ref } from "vue";
-
+import { useI18n } from "vue-i18n";
 // components
 import SubmitButton from "@/components/button/SubmitButton.vue";
-import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
-
 // hooks
 import { PASSWORD_REGEX } from "@/constants/regex";
 import { setFocus } from "@/formkit/utils/focus";
-import { useQueryClient } from "@tanstack/vue-query";
-import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -29,7 +27,6 @@ const formState = ref<CreateUserRequest>({
   email: "",
   name: "",
   password: "",
-  roles: [],
 });
 const isSubmitting = ref(false);
 
@@ -40,6 +37,13 @@ onMounted(() => {
 const handleCreateUser = async () => {
   try {
     isSubmitting.value = true;
+
+    if (formState.value.name) {
+      formState.value.name = formState.value.name.trim();
+    }
+    if (formState.value.displayName) {
+      formState.value.displayName = formState.value.displayName.trim();
+    }
 
     await consoleApiClient.user.createUser({
       createUserRequest: formState.value,
@@ -117,19 +121,13 @@ const handleCreateUser = async () => {
           matches: $t('core.formkit.validation.password'),
         }"
       ></FormKit>
-      <!-- @vue-ignore -->
-      <FormKit
-        v-model="formState.roles"
-        :label="$t('core.user.grant_permission_modal.fields.role.label')"
-        type="roleSelect"
-        multiple
-        validation="required"
-      ></FormKit>
       <FormKit
         v-model="formState.bio"
         :label="$t('core.user.editing_modal.fields.bio.label')"
         type="textarea"
         name="bio"
+        auto-height
+        :max-auto-height="200"
         validation="length:0,2048"
       ></FormKit>
     </FormKit>
@@ -138,13 +136,13 @@ const handleCreateUser = async () => {
       <VSpace>
         <SubmitButton
           :loading="isSubmitting"
-          type="secondary"
+          color="primary"
           :text="$t('core.common.buttons.submit')"
           @submit="$formkit.submit('user-creation-form')"
         >
         </SubmitButton>
         <VButton @click="modal?.close()">
-          {{ $t("core.common.buttons.cancel_and_shortcut") }}
+          {{ $t("core.common.buttons.cancel") }}
         </VButton>
       </VSpace>
     </template>

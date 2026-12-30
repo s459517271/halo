@@ -1,17 +1,17 @@
 <script lang="ts" setup>
-import { postLabels } from "@/constants/labels";
-import { formatDatetime, relativeTimeTo } from "@/utils/date";
-import SubjectQueryCommentListModal from "@console/modules/contents/comments/components/SubjectQueryCommentListModal.vue";
 import type { ListedPost } from "@halo-dev/api-client";
 import {
   IconExternalLinkLine,
+  VButton,
   VEntity,
   VEntityField,
   VSpace,
   VTag,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { postLabels } from "@/constants/labels";
 
 const { t } = useI18n();
 
@@ -74,19 +74,20 @@ const commentText = computed(() => {
       >
         <template v-if="isPublished" #description>
           <VSpace>
-            <span class="text-xs text-gray-500">
+            <span class="text-foreground-muted text-xs">
               {{
                 $t("core.dashboard.widgets.presets.recent_published.visits", {
                   visits: post.stats.visit || 0,
                 })
               }}
             </span>
-            <span
-              class="cursor-pointer text-xs text-gray-500 hover:text-gray-900 hover:underline"
+            <VButton
+              size="xs"
+              variant="ghost"
               @click="commentListVisible = true"
             >
               {{ commentText }}
-            </span>
+            </VButton>
           </VSpace>
           <SubjectQueryCommentListModal
             v-if="commentListVisible"
@@ -104,9 +105,10 @@ const commentText = computed(() => {
               target="_blank"
               :href="previewUrl"
               :title="previewUrl"
-              class="hidden text-gray-600 transition-all hover:text-gray-900 group-hover:inline-block"
+              :aria-label="$t('core.common.buttons.open_in_new_window')"
+              class="focus-visible:ring-ring text-foreground-muted hover:text-foreground rounded-sm opacity-0 transition-all group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden"
             >
-              <IconExternalLinkLine class="h-3.5 w-3.5" />
+              <IconExternalLinkLine aria-hidden="true" class="h-3.5 w-3.5" />
             </a>
           </VSpace>
         </template>
@@ -114,8 +116,8 @@ const commentText = computed(() => {
     </template>
     <template #end>
       <VEntityField
-        v-tooltip="formatDatetime(datetime)"
-        :description="relativeTimeTo(datetime)"
+        v-tooltip="utils.date.format(datetime)"
+        :description="utils.date.timeAgo(datetime)"
       ></VEntityField>
     </template>
   </VEntity>

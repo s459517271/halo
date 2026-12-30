@@ -1,9 +1,13 @@
 <script lang="ts" setup>
-import StickyBlock from "@/components/sticky-block/StickyBlock.vue";
-import { useThemeStore } from "@console/stores/theme";
+import { useActivatedTheme } from "@console/composables/use-activated-theme";
 import type { FormKitSchemaCondition, FormKitSchemaNode } from "@formkit/core";
-import type { Setting, SettingForm, Theme } from "@halo-dev/api-client";
-import { consoleApiClient } from "@halo-dev/api-client";
+import type {
+  Setting,
+  SettingForm,
+  Theme,
+  ThemeV1alpha1ConsoleApiListThemesRequest,
+} from "@halo-dev/api-client";
+import { consoleApiClient, paginate } from "@halo-dev/api-client";
 import {
   IconComputer,
   IconLink,
@@ -15,16 +19,20 @@ import {
   Toast,
   VButton,
   VEntityContainer,
+  VEmpty,
   VLoading,
   VModal,
+  VScrollArea,
+  VSegmentedControl,
   VTabbar,
+  type SegmentedControlOption,
 } from "@halo-dev/components";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { cloneDeep, set } from "lodash-es";
-import { OverlayScrollbarsComponent } from "overlayscrollbars-vue";
-import { storeToRefs } from "pinia";
-import { computed, markRaw, onMounted, ref, toRaw } from "vue";
+import { cloneDeep } from "es-toolkit";
+import { set } from "es-toolkit/compat";
+import { computed, markRaw, watch, ref, toRaw } from "vue";
 import { useI18n } from "vue-i18n";
+import StickyBlock from "@/components/sticky-block/StickyBlock.vue";
 import ThemePreviewListItem from "./ThemePreviewListItem.vue";
 
 const props = withDefaults(
@@ -50,28 +58,38 @@ interface SettingTab {
   label: string;
 }
 
-const { activatedTheme } = storeToRefs(useThemeStore());
+const selectedTheme = ref<Theme | undefined>(props.theme);
+
+const {
+  data: activatedTheme,
+  isInitialLoading: activeThemeLoading,
+  isError: activeThemeError,
+  refetch: refetchActiveTheme,
+} = useActivatedTheme(() => !props.theme && !selectedTheme.value);
 
 const previewFrame = ref<HTMLIFrameElement | null>(null);
 const themesVisible = ref(false);
 const switching = ref(false);
-const selectedTheme = ref<Theme>();
 
 const { data: themes } = useQuery<Theme[]>({
   queryKey: ["themes"],
   queryFn: async () => {
-    const { data } = await consoleApiClient.theme.theme.listThemes({
-      page: 0,
-      size: 0,
-      uninstalled: false,
-    });
-    return data.items;
+    return await paginate<ThemeV1alpha1ConsoleApiListThemesRequest, Theme>(
+      (params) => consoleApiClient.theme.theme.listThemes(params),
+      {
+        size: 1000,
+      }
+    );
   },
 });
 
-onMounted(() => {
-  selectedTheme.value = toRaw(props.theme) || toRaw(activatedTheme?.value);
-});
+watch(
+  activatedTheme,
+  (theme) => {
+    if (!selectedTheme.value && theme) selectedTheme.value = toRaw(theme);
+  },
+  { immediate: true }
+);
 
 const handleOpenThemes = () => {
   settingsVisible.value = false;
@@ -84,7 +102,7 @@ const handleSelect = (theme: Theme) => {
 
 const previewUrl = computed(() => {
   if (!selectedTheme.value) {
-    return "#";
+    return undefined;
   }
   return `/?preview-theme=${selectedTheme.value.metadata.name}`;
 });
@@ -102,10 +120,17 @@ const modalTitle = computed(() => {
 const saving = ref(false);
 const settingTabs = ref<SettingTab[]>([] as SettingTab[]);
 const activeSettingTab = ref("");
+const settingFormId = computed(
+  () => `theme-preview-setting-form-${activeSettingTab.value}`
+);
 const settingsVisible = ref(false);
 
 const { data: setting } = useQuery<Setting>({
-  queryKey: ["theme-setting", selectedTheme],
+  queryKey: [
+    "theme-setting",
+    computed(() => selectedTheme.value?.metadata.name),
+    computed(() => selectedTheme.value?.spec.settingName),
+  ],
   queryFn: async () => {
     const { data } = await consoleApiClient.theme.theme.fetchThemeSetting({
       name: selectedTheme?.value?.metadata.name as string,
@@ -130,12 +155,16 @@ const { data: setting } = useQuery<Setting>({
 });
 
 const { data: configMapData } = useQuery({
-  queryKey: ["core:theme:configMap:data", selectedTheme],
+  queryKey: [
+    "core:theme:configMap:data",
+    computed(() => selectedTheme?.value?.metadata.name),
+    computed(() => selectedTheme?.value?.spec.configMapName),
+  ],
   queryFn: async () => {
     const { data } = await consoleApiClient.theme.theme.fetchThemeJsonConfig({
       name: selectedTheme?.value?.metadata.name as string,
     });
-    return data;
+    return data || {};
   },
   enabled: computed(
     () => !!setting.value && !!selectedTheme.value?.spec.configMapName
@@ -194,31 +223,34 @@ const handleOpenSettings = (theme?: Theme) => {
 };
 
 // mock devices
-const mockDevices = [
+const mockDevices = computed<SegmentedControlOption<string>[]>(() => [
   {
-    id: "desktop",
+    value: "desktop",
     icon: markRaw(IconComputer),
+    ariaLabel: t("core.common.devices.desktop"),
   },
   {
-    id: "tablet",
+    value: "tablet",
     icon: markRaw(IconTablet),
+    ariaLabel: t("core.common.devices.tablet"),
   },
   {
-    id: "phone",
+    value: "phone",
     icon: markRaw(IconPhone),
+    ariaLabel: t("core.common.devices.phone"),
   },
-];
+]);
 
-const deviceActiveId = ref(mockDevices[0].id);
+const deviceActiveId = ref("desktop");
 
 const iframeClasses = computed(() => {
   if (deviceActiveId.value === "desktop") {
     return "w-full h-full";
   }
   if (deviceActiveId.value === "tablet") {
-    return "w-2/3 h-2/3 ring-2 rounded ring-gray-300";
+    return "w-2/3 h-2/3 ring-2 rounded-base ring-border";
   }
-  return "w-96 h-[50rem] ring-2 rounded ring-gray-300";
+  return "aspect-[384/800] h-[min(50rem,100%)] ring-2 rounded-base ring-border";
 });
 </script>
 <template>
@@ -230,56 +262,80 @@ const iframeClasses = computed(() => {
     @close="emit('close')"
   >
     <template #center>
-      <!-- TODO: Reactor VTabbar component to support icon prop -->
-      <VTabbar
-        v-model:active-id="deviceActiveId"
-        :items="mockDevices as any"
-        type="outline"
-      ></VTabbar>
+      <VSegmentedControl
+        v-model="deviceActiveId"
+        :aria-label="$t('core.common.devices.label')"
+        :options="mockDevices"
+      />
     </template>
     <template #actions>
-      <span
+      <VButton
         v-tooltip="{
           content: $t('core.theme.empty.actions.switch'),
           delay: 300,
         }"
-        :class="{ 'bg-gray-200': themesVisible }"
+        :aria-label="$t('core.theme.empty.actions.switch')"
+        :class="{ '!bg-surface-selected': themesVisible }"
+        variant="ghost"
+        shape="circle"
+        size="sm"
         @click="handleOpenThemes"
       >
-        <IconPalette />
-      </span>
-      <span
+        <template #icon>
+          <IconPalette />
+        </template>
+      </VButton>
+      <VButton
         v-tooltip="{
           content: $t('core.theme.preview_model.actions.setting'),
           delay: 300,
         }"
-        :class="{ 'bg-gray-200': settingsVisible }"
+        :aria-label="$t('core.theme.preview_model.actions.setting')"
+        :class="{ '!bg-surface-selected': settingsVisible }"
+        variant="ghost"
+        shape="circle"
+        size="sm"
         @click="handleOpenSettings(undefined)"
       >
-        <IconSettings />
-      </span>
-      <span
+        <template #icon>
+          <IconSettings />
+        </template>
+      </VButton>
+      <VButton
         v-tooltip="{
           content: $t('core.common.buttons.refresh'),
           delay: 300,
         }"
+        :aria-label="$t('core.common.buttons.refresh')"
+        variant="ghost"
+        shape="circle"
+        size="sm"
         @click="handleRefresh()"
       >
-        <IconRefreshLine />
-      </span>
-      <span
+        <template #icon>
+          <IconRefreshLine />
+        </template>
+      </VButton>
+      <VButton
         v-tooltip="{
           content: $t('core.theme.preview_model.actions.open'),
           delay: 300,
         }"
+        as="a"
+        :aria-label="$t('core.theme.preview_model.actions.open')"
+        :href="previewUrl"
+        variant="ghost"
+        shape="circle"
+        size="sm"
+        target="_blank"
       >
-        <a :href="previewUrl" target="_blank">
+        <template #icon>
           <IconLink />
-        </a>
-      </span>
+        </template>
+      </VButton>
     </template>
     <div
-      class="flex h-full items-center justify-center divide-x divide-gray-100 transition-all"
+      class="divide-border flex h-full items-center justify-center divide-x transition-all"
     >
       <transition
         enter-active-class="transform transition ease-in-out duration-300"
@@ -290,13 +346,10 @@ const iframeClasses = computed(() => {
         leave-to-class="-translate-x-full"
         appear
       >
-        <OverlayScrollbarsComponent
+        <VScrollArea
           v-if="themesVisible || settingsVisible"
-          element="div"
-          :options="{ scrollbars: { autoHide: 'scroll' } }"
           class="relative h-full w-96"
           :class="{ '!overflow-hidden': switching }"
-          defer
         >
           <transition
             enter-active-class="transform transition ease-in-out duration-300 delay-150"
@@ -316,14 +369,12 @@ const iframeClasses = computed(() => {
                 v-model:active-id="activeSettingTab"
                 :items="settingTabs"
                 class="w-full !rounded-none"
-                type="outline"
+                variant="outline"
               ></VTabbar>
-              <div class="bg-white p-3">
+              <div class="bg-surface p-3">
                 <FormKit
-                  v-if="
-                    activeSettingTab && formSchema && currentConfigMapGroupData
-                  "
-                  :id="activeSettingTab"
+                  v-if="activeSettingTab && formSchema && configMapData"
+                  :id="settingFormId"
                   :key="activeSettingTab"
                   :value="currentConfigMapGroupData || {}"
                   :name="activeSettingTab"
@@ -333,18 +384,18 @@ const iframeClasses = computed(() => {
                 >
                   <FormKitSchema
                     :schema="toRaw(formSchema)"
-                    :data="toRaw(currentConfigMapGroupData)"
+                    :data="toRaw(currentConfigMapGroupData || {})"
                   />
                 </FormKit>
                 <StickyBlock
                   v-permission="['system:themes:manage']"
-                  class="-mx-4 -mb-4 -mr-3 rounded-b-base rounded-t-lg bg-white p-4 pt-5"
+                  class="rounded-b-base bg-surface -mx-4 -mr-3 -mb-4 rounded-t-lg p-4 pt-5"
                   position="bottom"
                 >
                   <VButton
                     :loading="saving"
-                    type="secondary"
-                    @click="$formkit.submit(activeSettingTab)"
+                    color="primary"
+                    @click="$formkit.submit(settingFormId)"
                   >
                     {{ $t("core.common.buttons.save") }}
                   </VButton>
@@ -377,12 +428,29 @@ const iframeClasses = computed(() => {
               />
             </VEntityContainer>
           </transition>
-        </OverlayScrollbarsComponent>
+        </VScrollArea>
       </transition>
       <div
         class="flex h-full flex-1 items-center justify-center transition-all duration-300"
+        :class="{ 'p-4': deviceActiveId === 'phone' }"
       >
-        <VLoading v-if="!previewUrl" />
+        <VLoading v-if="!selectedTheme && activeThemeLoading" />
+        <VEmpty
+          v-else-if="!selectedTheme"
+          :title="
+            $t(
+              activeThemeError
+                ? 'core.common.status.loading_error'
+                : 'core.theme.empty.title'
+            )
+          "
+        >
+          <template v-if="activeThemeError" #actions>
+            <VButton @click="refetchActiveTheme()">{{
+              $t("core.common.buttons.retry")
+            }}</VButton>
+          </template>
+        </VEmpty>
         <iframe
           v-else
           ref="previewFrame"

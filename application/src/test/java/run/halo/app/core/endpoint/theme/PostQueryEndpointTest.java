@@ -10,7 +10,6 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
@@ -43,27 +42,30 @@ class PostQueryEndpointTest {
     @Mock
     private PostPublicQueryService postPublicQueryService;
 
-    @InjectMocks
     private PostQueryEndpoint endpoint;
 
     @BeforeEach
     public void setUp() {
-        webClient = WebTestClient.bindToRouterFunction(endpoint.endpoint())
-            .build();
+        endpoint = new PostQueryEndpoint(postFinder, postPublicQueryService);
+        webClient = WebTestClient.bindToRouterFunction(endpoint.endpoint()).build();
     }
 
     @Test
     public void listPosts() {
         ListResult<ListedPostVo> result = new ListResult<>(List.of());
-        when(postPublicQueryService.list(any(), any(PageRequest.class)))
-            .thenReturn(Mono.just(result));
+        when(postPublicQueryService.list(any(), any(PageRequest.class))).thenReturn(Mono.just(result));
 
-        webClient.get().uri("/posts")
-            .exchange()
-            .expectStatus().isOk()
-            .expectHeader().contentType(MediaType.APPLICATION_JSON)
-            .expectBody()
-            .jsonPath("$.items").isArray();
+        webClient
+                .get()
+                .uri("/posts")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectHeader()
+                .contentType(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.items")
+                .isArray();
 
         verify(postPublicQueryService).list(any(), any(PageRequest.class));
     }
@@ -72,17 +74,20 @@ class PostQueryEndpointTest {
     public void getPostByName() {
         Metadata metadata = new Metadata();
         metadata.setName("test");
-        PostVo post = PostVo.builder()
-            .metadata(metadata)
-            .build();
+        PostVo post = PostVo.builder().metadata(metadata).build();
         when(postFinder.getByName(anyString())).thenReturn(Mono.just(post));
 
-        webClient.get().uri("/posts/{name}", "test")
-            .exchange()
-            .expectStatus().isOk()
-            .expectHeader().contentType(MediaType.APPLICATION_JSON)
-            .expectBody()
-            .jsonPath("$.metadata.name").isEqualTo("test");
+        webClient
+                .get()
+                .uri("/posts/{name}", "test")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectHeader()
+                .contentType(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.metadata.name")
+                .isEqualTo("test");
 
         verify(postFinder).getByName(anyString());
     }
@@ -92,19 +97,47 @@ class PostQueryEndpointTest {
         Metadata metadata = new Metadata();
         metadata.setName("test");
         NavigationPostVo navigation = NavigationPostVo.builder()
-            .current(PostVo.builder().metadata(metadata).build())
-            .build();
-        when(postFinder.cursor(anyString()))
-            .thenReturn(Mono.just(navigation));
+                .next(ListedPostVo.builder().metadata(metadata).build())
+                .build();
+        when(postFinder.cursor(anyString())).thenReturn(Mono.just(navigation));
 
-        webClient.get().uri("/posts/{name}/navigation", "test")
-            .exchange()
-            .expectStatus().isOk()
-            .expectHeader().contentType(MediaType.APPLICATION_JSON)
-            .expectBody()
-            .jsonPath("$.current.metadata.name").isEqualTo("test");
+        webClient
+                .get()
+                .uri("/posts/{name}/navigation", "test")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectHeader()
+                .contentType(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.next.metadata.name")
+                .isEqualTo("test");
 
         verify(postFinder).cursor(anyString());
+    }
+
+    @Test
+    public void testGetPostNavigationByNameWithScopeCategory() {
+        Metadata metadata = new Metadata();
+        metadata.setName("test");
+        NavigationPostVo navigation = NavigationPostVo.builder()
+                .next(ListedPostVo.builder().metadata(metadata).build())
+                .build();
+        when(postFinder.cursorByCategory(anyString())).thenReturn(Mono.just(navigation));
+
+        webClient
+                .get()
+                .uri("/posts/{name}/navigation?scope=category", "test")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectHeader()
+                .contentType(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.next.metadata.name")
+                .isEqualTo("test");
+
+        verify(postFinder).cursorByCategory(anyString());
     }
 
     @Test

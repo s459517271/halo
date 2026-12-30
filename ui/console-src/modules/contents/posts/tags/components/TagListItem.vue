@@ -1,6 +1,4 @@
 <script lang="ts" setup>
-import HasPermission from "@/components/permission/HasPermission.vue";
-import { formatDatetime } from "@/utils/date";
 import type { Tag } from "@halo-dev/api-client";
 import {
   IconExternalLinkLine,
@@ -10,6 +8,7 @@ import {
   VSpace,
   VStatusDot,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import PostTag from "./PostTag.vue";
 
 withDefaults(
@@ -44,16 +43,17 @@ const emit = defineEmits<{
               v-if="tag.status?.permalink"
               :title="tag.status?.permalink"
               target="_blank"
-              class="truncate text-xs text-gray-500 group-hover:text-gray-900"
+              class="text-foreground-muted group-hover:text-foreground truncate text-xs"
             >
               {{ tag.status.permalink }}
             </div>
             <a
               target="_blank"
               :href="tag.status?.permalink"
-              class="hidden text-gray-600 transition-all hover:text-gray-900 group-hover:inline-block"
+              :aria-label="$t('core.common.buttons.open_in_new_window')"
+              class="focus-visible:ring-ring text-foreground-muted hover:text-foreground rounded-sm opacity-0 transition-all group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden"
             >
-              <IconExternalLinkLine class="h-3.5 w-3.5" />
+              <IconExternalLinkLine aria-hidden="true" class="h-3.5 w-3.5" />
             </a>
           </VSpace>
         </template>
@@ -63,8 +63,8 @@ const emit = defineEmits<{
       <VEntityField v-if="tag.metadata.deletionTimestamp">
         <template #description>
           <VStatusDot
-            v-tooltip="$t('core.common.status.deleting')"
-            state="warning"
+            :label="$t('core.common.status.deleting')"
+            color="warning"
             animate
           />
         </template>
@@ -78,8 +78,8 @@ const emit = defineEmits<{
       />
       <VEntityField>
         <template #description>
-          <span class="truncate text-xs tabular-nums text-gray-500">
-            {{ formatDatetime(tag.metadata.creationTimestamp) }}
+          <span class="text-foreground-muted truncate text-xs tabular-nums">
+            {{ utils.date.format(tag.metadata.creationTimestamp) }}
           </span>
         </template>
       </VEntityField>

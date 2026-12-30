@@ -1,11 +1,7 @@
 import BasicLayout from "@console/layouts/BasicLayout.vue";
-import { IconPages } from "@halo-dev/components";
-import { definePlugin } from "@halo-dev/console-shared";
+import { IconDeleteBin, IconPages } from "@halo-dev/components";
+import { definePlugin } from "@halo-dev/ui-shared";
 import { markRaw } from "vue";
-import DeletedSinglePageList from "./DeletedSinglePageList.vue";
-import SinglePageEditor from "./SinglePageEditor.vue";
-import SinglePageList from "./SinglePageList.vue";
-import SinglePageSnapshots from "./SinglePageSnapshots.vue";
 
 export default definePlugin({
   routes: [
@@ -18,51 +14,59 @@ export default definePlugin({
         searchable: true,
         permissions: ["system:singlepages:view"],
         menu: {
-          name: "core.sidebar.menu.items.single_pages",
+          name: /* @x18n-key */ "core.sidebar.menu.items.single_pages",
           group: "content",
           icon: markRaw(IconPages),
           priority: 1,
+          manualExpand: true,
         },
       },
       children: [
         {
           path: "",
           name: "SinglePages",
-          component: SinglePageList,
+          component: () => import("./SinglePageList.vue"),
         },
         {
           path: "deleted",
           name: "DeletedSinglePages",
-          component: DeletedSinglePageList,
+          component: () => import("./DeletedSinglePageList.vue"),
           meta: {
             title: "core.deleted_page.title",
             searchable: true,
             permissions: ["system:singlepages:view"],
+            menu: {
+              name: /* @x18n-key */ "core.sidebar.menu.items.single_page_recycle_bin",
+              group: "content",
+              icon: markRaw(IconDeleteBin),
+              priority: 1,
+              mobile: false,
+            },
           },
         },
         {
           path: "editor",
           name: "SinglePageEditor",
-          component: SinglePageEditor,
+          component: () => import("./SinglePageEditor.vue"),
           meta: {
-            title: "core.page_editor.title",
+            title: /* @x18n-key */ "core.page_editor.title",
             searchable: true,
             hideFooter: true,
             permissions: ["system:singlepages:manage"],
           },
         },
-        {
-          path: "snapshots",
-          name: "SinglePageSnapshots",
-          component: SinglePageSnapshots,
-          meta: {
-            title: "core.page_snapshots.title",
-            searchable: false,
-            hideFooter: true,
-            permissions: ["system:singlepages:manage"],
-          },
-        },
       ],
+    },
+    {
+      path: "/single-pages/snapshots",
+      name: "SinglePageSnapshots",
+      component: () => import("./SinglePageSnapshots.vue"),
+      meta: {
+        title: /* @x18n-key */ "core.page_snapshots.title",
+        searchable: false,
+        hideFooter: true,
+        permissions: ["system:singlepages:manage"],
+      },
     },
   ],
 });

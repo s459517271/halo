@@ -1,11 +1,7 @@
 package run.halo.app.security.authentication.login;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 import io.github.resilience4j.ratelimiter.RateLimiter;
 import io.github.resilience4j.ratelimiter.RateLimiterConfig;
@@ -18,7 +14,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -52,13 +47,9 @@ class LoginAuthenticationConverterTest {
         formData = new LinkedMultiValueMap<>();
         lenient().when(exchange.getFormData()).thenReturn(Mono.just(formData));
         var request = mock(ServerHttpRequest.class);
-        var headers = new HttpHeaders();
-
-        when(request.getHeaders()).thenReturn(headers);
         when(exchange.getRequest()).thenReturn(request);
-        when(rateLimiterRegistry.rateLimiter("authentication-from-ip-unknown",
-            "authentication"))
-            .thenReturn(RateLimiter.ofDefaults("authentication"));
+        when(rateLimiterRegistry.rateLimiter("authentication-from-ip-unknown", "authentication"))
+                .thenReturn(RateLimiter.ofDefaults("authentication"));
     }
 
     @Test
@@ -68,17 +59,19 @@ class LoginAuthenticationConverterTest {
 
         formData.add("username", username);
         formData.add("password", Base64.getEncoder().encodeToString(password.getBytes()));
-        var rateLimiter = RateLimiter.of("authentication", RateLimiterConfig.custom()
-            .limitForPeriod(1)
-            .limitRefreshPeriod(Duration.ofSeconds(1))
-            .timeoutDuration(Duration.ofMillis(0))
-            .build());
+        var rateLimiter = RateLimiter.of(
+                "authentication",
+                RateLimiterConfig.custom()
+                        .limitForPeriod(1)
+                        .limitRefreshPeriod(Duration.ofSeconds(1))
+                        .timeoutDuration(Duration.ofMillis(0))
+                        .build());
         assertTrue(rateLimiter.acquirePermission(1));
         when(rateLimiterRegistry.rateLimiter("authentication-from-ip-unknown", "authentication"))
-            .thenReturn(rateLimiter);
+                .thenReturn(rateLimiter);
         StepVerifier.create(converter.convert(exchange))
-            .expectError(TooManyRequestsException.class)
-            .verify();
+                .expectError(TooManyRequestsException.class)
+                .verify();
 
         verify(cryptoService, never()).decrypt(password.getBytes());
     }
@@ -92,11 +85,10 @@ class LoginAuthenticationConverterTest {
         formData.add("username", username);
         formData.add("password", Base64.getEncoder().encodeToString(password.getBytes()));
 
-        when(cryptoService.decrypt(password.getBytes()))
-            .thenReturn(Mono.just(decryptedPassword.getBytes()));
+        when(cryptoService.decrypt(password.getBytes())).thenReturn(Mono.just(decryptedPassword.getBytes()));
         StepVerifier.create(converter.convert(exchange))
-            .expectNext(new UsernamePasswordAuthenticationToken(username, decryptedPassword))
-            .verifyComplete();
+                .expectNext(new UsernamePasswordAuthenticationToken(username, decryptedPassword))
+                .verifyComplete();
 
         verify(cryptoService).decrypt(password.getBytes());
     }
@@ -109,8 +101,7 @@ class LoginAuthenticationConverterTest {
         formData.add("username", username);
         formData.add("password", password);
 
-        StepVerifier.create(converter.convert(exchange))
-            .verifyError(BadCredentialsException.class);
+        StepVerifier.create(converter.convert(exchange)).verifyError(BadCredentialsException.class);
     }
 
     @Test
@@ -122,10 +113,8 @@ class LoginAuthenticationConverterTest {
         formData.add("password", Base64.getEncoder().encodeToString(password.getBytes()));
 
         when(cryptoService.decrypt(password.getBytes()))
-            .thenReturn(Mono.error(() -> new InvalidEncryptedMessageException("invalid message")));
-        StepVerifier.create(converter.convert(exchange))
-            .verifyError(BadCredentialsException.class);
+                .thenReturn(Mono.error(() -> new InvalidEncryptedMessageException("invalid message")));
+        StepVerifier.create(converter.convert(exchange)).verifyError(BadCredentialsException.class);
         verify(cryptoService).decrypt(password.getBytes());
     }
-
 }

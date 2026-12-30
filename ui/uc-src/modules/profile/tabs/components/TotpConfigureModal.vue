@@ -1,11 +1,23 @@
 <script lang="ts" setup>
 import type { TotpRequest } from "@halo-dev/api-client";
 import { ucApiClient } from "@halo-dev/api-client";
-import { Toast, VAlert, VButton, VModal, VSpace } from "@halo-dev/components";
+import {
+  Toast,
+  VAccordion,
+  VAccordionItem,
+  VAlert,
+  VButton,
+  VModal,
+  VSpace,
+} from "@halo-dev/components";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useQRCode } from "@vueuse/integrations/useQRCode";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+
+const props = defineProps<{
+  totpConfigured?: boolean;
+}>();
 
 const queryClient = useQueryClient();
 const { t } = useI18n();
@@ -59,10 +71,10 @@ function onSubmit(data: TotpRequest) {
         :description="
           $t('core.uc_profile.2fa.methods.totp.operations.configure.tips')
         "
-        type="warning"
+        color="warning"
         :closable="false"
       ></VAlert>
-      <div class="my-4 space-y-3 border-b border-gray-100 pb-4 text-gray-900">
+      <div class="border-border text-foreground my-4 space-y-3 border-b pb-4">
         <div class="text-sm font-semibold">
           {{
             $t(
@@ -70,34 +82,55 @@ function onSubmit(data: TotpRequest) {
             )
           }}
         </div>
-        <img :src="qrcode" class="rounded-base border border-gray-100" />
-        <details>
-          <summary class="cursor-pointer select-none text-sm text-gray-800">
-            {{
+        <img :src="qrcode" class="rounded-base border-border border" />
+        <VAccordion type="single" collapsible variant="plain">
+          <VAccordionItem
+            value="manual"
+            header-as="div"
+            :title="
               $t(
-                "core.uc_profile.2fa.methods.totp.operations.configure.fields.manual.label"
+                'core.uc_profile.2fa.methods.totp.operations.configure.fields.manual.label'
               )
-            }}
-          </summary>
-          <div class="mt-3 rounded-base border border-gray-100 p-2">
-            <span class="text-sm text-gray-600">
-              {{
-                $t(
-                  "core.uc_profile.2fa.methods.totp.operations.configure.fields.manual.help"
-                )
-              }}
-            </span>
-            <div class="mt-2">
-              <code
-                class="select-all rounded bg-gray-200 p-1 text-xs text-gray-900"
-              >
-                {{ data?.rawSecret }}
-              </code>
+            "
+            trigger-class="select-none !py-0"
+            content-class="!pb-0"
+          >
+            <div class="rounded-base border-border mt-3 border p-2">
+              <span class="text-foreground-secondary text-sm">
+                {{
+                  $t(
+                    "core.uc_profile.2fa.methods.totp.operations.configure.fields.manual.help"
+                  )
+                }}
+              </span>
+              <div class="mt-2">
+                <code
+                  class="bg-surface-muted text-foreground rounded-sm p-1 text-xs select-all"
+                >
+                  {{ data?.rawSecret }}
+                </code>
+              </div>
             </div>
-          </div>
-        </details>
+          </VAccordionItem>
+        </VAccordion>
       </div>
       <FormKit id="totp-form" type="form" name="totp-form" @submit="onSubmit">
+        <FormKit
+          v-if="props.totpConfigured"
+          type="number"
+          name="currentTotpCode"
+          :label="
+            $t(
+              'core.uc_profile.2fa.methods.totp.operations.configure.fields.current_code.label'
+            )
+          "
+          validation="required"
+          :help="
+            $t(
+              'core.uc_profile.2fa.methods.totp.operations.configure.fields.current_code.help'
+            )
+          "
+        ></FormKit>
         <FormKit
           type="number"
           name="code"
@@ -140,7 +173,7 @@ function onSubmit(data: TotpRequest) {
       <VSpace>
         <VButton
           :loading="isLoading"
-          type="secondary"
+          color="primary"
           @click="$formkit.submit('totp-form')"
         >
           {{ $t("core.common.buttons.save") }}

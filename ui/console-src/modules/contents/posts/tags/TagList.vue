@@ -1,22 +1,25 @@
 <script lang="ts" setup>
-import FilterCleanButton from "@/components/filter/FilterCleanButton.vue";
-import SearchInput from "@/components/input/SearchInput.vue";
-import HasPermission from "@/components/permission/HasPermission.vue";
+import BatchOperationItems from "@console/components/batch-operations/BatchOperationItems.vue";
+import { useBatchOperationExtensionPoint } from "@console/composables/use-batch-operation-extension-point";
 import type { Tag } from "@halo-dev/api-client";
 import { coreApiClient } from "@halo-dev/api-client";
 import {
   IconAddCircle,
   IconBookRead,
-  IconRefreshLine,
+  IconDeleteBin,
   VButton,
   VCard,
   VEmpty,
   VEntityContainer,
+  VFilterDropdown,
+  VListToolbar,
   VLoading,
+  VPageShell,
   VPageHeader,
   VPagination,
   VSpace,
 } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
 import { useRouteQuery } from "@vueuse/router";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -30,7 +33,9 @@ const editingModal = ref(false);
 const selectedTag = ref<Tag>();
 
 const selectedTagNames = ref<string[]>([]);
-const checkedAll = ref(false);
+const canManageTags = computed(() =>
+  utils.permission.has(["system:posts:manage"])
+);
 
 const keyword = useRouteQuery<string>("keyword", "");
 const page = useRouteQuery<number>("page", 1, {
@@ -40,14 +45,6 @@ const size = useRouteQuery<number>("size", 20, {
   transform: Number,
 });
 const selectedSort = useRouteQuery<string | undefined>("sort");
-
-const hasFilters = computed(() => {
-  return !!selectedSort.value;
-});
-
-const handleClearFilters = () => {
-  selectedSort.value = undefined;
-};
 
 const {
   tags,
@@ -66,6 +63,38 @@ const {
   sort: selectedSort,
 });
 
+const sortOptions = computed(() => [
+  {
+    label: t("core.post.tag.filters.sort.items.create_time_desc"),
+    value: "metadata.creationTimestamp,desc",
+  },
+  {
+    label: t("core.post.tag.filters.sort.items.create_time_asc"),
+    value: "metadata.creationTimestamp,asc",
+  },
+  {
+    label: t("core.post.tag.filters.sort.items.display_name_desc"),
+    value: "spec.displayName,desc",
+  },
+  {
+    label: t("core.post.tag.filters.sort.items.display_name_asc"),
+    value: "spec.displayName,asc",
+  },
+  {
+    label: t("core.post.tag.filters.sort.items.post_desc"),
+    value: "status.postCount,desc",
+  },
+]);
+
+const hasActiveFilters = computed(
+  () => !!selectedSort.value || !!keyword.value?.trim()
+);
+
+function resetAllFilters() {
+  selectedSort.value = undefined;
+  keyword.value = "";
+}
+
 const handleOpenEditingModal = (tag?: Tag) => {
   selectedTag.value = tag;
   editingModal.value = true;
@@ -77,13 +106,46 @@ const handleDeleteTagInBatch = () => {
   });
 };
 
-const handleCheckAllChange = () => {
-  if (checkedAll.value) {
+watch(
+  () => tags.value,
+  (items) => {
+    if (!items || !selectedTagNames.value.length) {
+      return;
+    }
+
+    const visibleNames = new Set(items.map((item) => item.metadata.name));
+    const next = selectedTagNames.value.filter((name) =>
+      visibleNames.has(name)
+    );
+
+    if (next.length !== selectedTagNames.value.length) {
+      selectedTagNames.value = next;
+    }
+  }
+);
+
+const handleSelectAllChange = (checked: boolean) => {
+  if (checked) {
     selectedTagNames.value = tags.value?.map((tag) => tag.metadata.name) || [];
   } else {
     selectedTagNames.value = [];
   }
 };
+
+const selectedTags = computed(() =>
+  (tags.value || []).filter((tag) =>
+    selectedTagNames.value.includes(tag.metadata.name)
+  )
+);
+
+const { data: batchOperations, context: batchOperationContext } =
+  useBatchOperationExtensionPoint({
+    extensionPoint: "tag:list:batch-operation:create",
+    items: selectedTags,
+    selectionKey: selectedTagNames,
+    refresh: handleFetchTags,
+    clearSelection: () => (selectedTagNames.value = []),
+  });
 
 const handleSelectPrevious = async () => {
   if (!tags.value) return;
@@ -149,10 +211,6 @@ onMounted(async () => {
     editingModal.value = true;
   }
 });
-
-watch(selectedTagNames, (newVal) => {
-  checkedAll.value = newVal.length === tags.value?.length;
-});
 </script>
 <template>
   <TagEditingModal
@@ -162,121 +220,106 @@ watch(selectedTagNames, (newVal) => {
     @next="handleSelectNext"
     @previous="handleSelectPrevious"
   />
-  <VPageHeader :title="$t('core.post_tag.title')">
-    <template #icon>
-      <IconBookRead />
-    </template>
-    <template #actions>
-      <VButton
-        v-permission="['system:posts:manage']"
-        type="secondary"
-        @click="editingModal = true"
-      >
+  <VPageShell>
+    <template #header>
+      <VPageHeader :title="$t('core.post_tag.title')">
         <template #icon>
-          <IconAddCircle />
+          <IconBookRead />
         </template>
-        {{ $t("core.common.buttons.new") }}
-      </VButton>
-    </template>
-  </VPageHeader>
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
-      <template #header>
-        <div class="block w-full bg-gray-50 px-4 py-3">
-          <div
-            class="relative flex h-9 flex-col flex-wrap items-start gap-4 sm:flex-row sm:items-center"
+        <template #actions>
+          <VButton
+            v-permission="['system:posts:manage']"
+            color="primary"
+            @click="editingModal = true"
           >
-            <HasPermission :permissions="['system:posts:manage']">
-              <div class="hidden items-center sm:flex">
-                <input
-                  v-model="checkedAll"
-                  type="checkbox"
-                  @change="handleCheckAllChange"
-                />
-              </div>
-            </HasPermission>
-            <div class="flex w-full flex-1 items-center sm:w-auto">
-              <VSpace v-if="selectedTagNames.length > 0">
-                <VButton type="danger" @click="handleDeleteTagInBatch">
-                  {{ $t("core.common.buttons.delete") }}
-                </VButton>
-              </VSpace>
-              <SearchInput v-else v-model="keyword" />
-            </div>
-            <VSpace spacing="lg" class="flex-wrap">
-              <FilterCleanButton
-                v-if="hasFilters"
-                @click="handleClearFilters"
-              />
-              <FilterDropdown
-                v-model="selectedSort"
-                :label="$t('core.common.filters.labels.sort')"
-                :items="[
-                  {
-                    label: t('core.common.filters.item_labels.default'),
-                  },
-                  {
-                    label: t(
-                      'core.post.tag.filters.sort.items.create_time_desc'
-                    ),
-                    value: 'metadata.creationTimestamp,desc',
-                  },
-                  {
-                    label: t(
-                      'core.post.tag.filters.sort.items.create_time_asc'
-                    ),
-                    value: 'metadata.creationTimestamp,asc',
-                  },
-                  {
-                    label: t(
-                      'core.post.tag.filters.sort.items.display_name_desc'
-                    ),
-                    value: 'spec.displayName,desc',
-                  },
-                  {
-                    label: t(
-                      'core.post.tag.filters.sort.items.display_name_asc'
-                    ),
-                    value: 'spec.displayName,asc',
-                  },
-                  {
-                    label: t('core.post.tag.filters.sort.items.post_desc'),
-                    value: 'status.postCount,desc',
-                  },
-                ]"
-              />
-              <div class="flex flex-row gap-2">
-                <div
-                  class="group cursor-pointer rounded p-1 hover:bg-gray-200"
-                  @click="handleFetchTags()"
-                >
-                  <IconRefreshLine
-                    v-tooltip="$t('core.common.buttons.refresh')"
-                    :class="{ 'animate-spin text-gray-900': isFetching }"
-                    class="h-4 w-4 text-gray-600 group-hover:text-gray-900"
-                  />
-                </div>
-              </div>
-            </VSpace>
-          </div>
-        </div>
+            <template #icon>
+              <IconAddCircle />
+            </template>
+            {{ $t("core.common.buttons.new") }}
+          </VButton>
+        </template>
+      </VPageHeader>
+    </template>
+
+    <VCard flush>
+      <template #toolbar>
+        <VListToolbar
+          :selectable="canManageTags"
+          :selected-count="selectedTagNames.length"
+          :item-count="tags?.length || 0"
+          :refreshing="isFetching"
+          batch-actions-placement="action-bar"
+          @select-all-change="handleSelectAllChange"
+          @clear-filters="resetAllFilters"
+          @clear-selection="selectedTagNames = []"
+          @refresh="handleFetchTags"
+        >
+          <template #search>
+            <SearchInput v-model="keyword" />
+          </template>
+          <template #filters>
+            <VFilterDropdown
+              v-model="selectedSort"
+              :label="$t('core.common.filters.labels.sort')"
+              show-clear-option
+              :clear-label="t('core.common.filters.item_labels.default')"
+              :options="sortOptions"
+            />
+          </template>
+          <template #batchActions>
+            <VButton
+              color="danger"
+              variant="soft"
+              @click="handleDeleteTagInBatch"
+            >
+              <template #icon>
+                <IconDeleteBin />
+              </template>
+              {{ $t("core.common.buttons.delete") }}
+            </VButton>
+            <BatchOperationItems
+              :operations="batchOperations || []"
+              :context="batchOperationContext"
+            />
+          </template>
+        </VListToolbar>
       </template>
       <VLoading v-if="isLoading" />
       <Transition v-else-if="!tags?.length" appear name="fade">
         <VEmpty
-          :message="$t('core.post_tag.empty.message')"
-          :title="$t('core.post_tag.empty.title')"
+          :message="
+            hasActiveFilters
+              ? $t('core.post_tag.empty.filtered.message')
+              : $t('core.post_tag.empty.message')
+          "
+          :title="
+            hasActiveFilters
+              ? $t('core.post_tag.empty.filtered.title')
+              : $t('core.post_tag.empty.title')
+          "
         >
           <template #actions>
             <VSpace>
-              <VButton @click="() => handleFetchTags">
-                {{ $t("core.common.buttons.refresh") }}
+              <VButton
+                v-if="hasActiveFilters"
+                color="primary"
+                @click="resetAllFilters"
+              >
+                {{ $t("core.post_tag.empty.clear_filters") }}
               </VButton>
-              <VButton type="secondary" @click="editingModal = true">
+              <VButton
+                v-else
+                v-permission="['system:posts:manage']"
+                color="primary"
+                @click="editingModal = true"
+              >
                 <template #icon>
                   <IconAddCircle />
                 </template>
                 {{ $t("core.common.buttons.new") }}
+              </VButton>
+              <VButton @click="handleFetchTags()">
+                {{ $t("core.common.buttons.refresh") }}
               </VButton>
             </VSpace>
           </template>
@@ -307,15 +350,10 @@ watch(selectedTagNames, (newVal) => {
         <VPagination
           v-model:page="page"
           v-model:size="size"
-          :page-label="$t('core.components.pagination.page_label')"
-          :size-label="$t('core.components.pagination.size_label')"
-          :total-label="
-            $t('core.components.pagination.total_label', { total: total })
-          "
           :total="total"
           :size-options="[20, 30, 50, 100]"
         />
       </template>
     </VCard>
-  </div>
+  </VPageShell>
 </template>

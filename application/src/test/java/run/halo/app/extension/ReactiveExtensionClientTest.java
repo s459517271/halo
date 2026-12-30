@@ -4,51 +4,45 @@ import static java.util.Collections.emptyList;
 import static java.util.Collections.reverseOrder;
 import static java.util.Comparator.comparing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.ArgumentMatchers.assertArg;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isA;
-import static org.mockito.ArgumentMatchers.same;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 import static run.halo.app.extension.GroupVersionKind.fromAPIVersionAndKind;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.reactivestreams.Publisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.ReactiveTransactionManager;
 import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
-import run.halo.app.extension.event.IndexerBuiltEvent;
 import run.halo.app.extension.exception.SchemeNotFoundException;
-import run.halo.app.extension.index.Indexer;
-import run.halo.app.extension.index.IndexerFactory;
+import run.halo.app.extension.index.IndexEngine;
 import run.halo.app.extension.store.ExtensionStore;
 import run.halo.app.extension.store.ReactiveExtensionStoreClient;
 
@@ -67,29 +61,27 @@ class ReactiveExtensionClientTest {
     SchemeManager schemeManager;
 
     @Mock
-    IndexerFactory indexerFactory;
-
-    @Mock
     ReactiveTransactionManager reactiveTransactionManager;
 
     @Spy
-    ObjectMapper objectMapper = JsonMapper.builder()
-        .addModule(new JavaTimeModule())
-        .build();
+    ObjectMapper objectMapper =
+            JsonMapper.builder().addModule(new JavaTimeModule()).build();
+
+    @Mock
+    IndexEngine indexEngine;
 
     @InjectMocks
     ReactiveExtensionClientImpl client;
 
     @BeforeEach
     void setUp() {
-        lenient().when(schemeManager.get(eq(FakeExtension.class)))
-            .thenReturn(fakeScheme);
+        lenient().when(schemeManager.get(eq(FakeExtension.class))).thenReturn(fakeScheme);
         lenient().when(schemeManager.get(eq(fakeScheme.groupVersionKind()))).thenReturn(fakeScheme);
         var transactionalOperator = mock(TransactionalOperator.class);
         client.setTransactionalOperator(transactionalOperator);
-        lenient().when(transactionalOperator.transactional(any(Mono.class)))
-            .thenAnswer(invocation -> invocation.getArgument(0));
-        client.onIndexerBuiltEvent(new IndexerBuiltEvent(this, fakeScheme));
+        lenient()
+                .when(transactionalOperator.transactional(any(Mono.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     FakeExtension createFakeExtension(String name, Long version) {
@@ -113,6 +105,7 @@ class ReactiveExtensionClientTest {
         var extensionStore = new ExtensionStore();
         extensionStore.setName(name);
         extensionStore.setVersion(version);
+        extensionStore.setData("fake data".getBytes());
         return extensionStore;
     }
 
@@ -137,27 +130,21 @@ class ReactiveExtensionClientTest {
 
     @Test
     void shouldThrowSchemeNotFoundExceptionWhenSchemeNotRegistered() {
-        class UnRegisteredExtension extends AbstractExtension {
-        }
+        class UnRegisteredExtension extends AbstractExtension {}
 
-        when(schemeManager.get(eq(UnRegisteredExtension.class)))
-            .thenThrow(SchemeNotFoundException.class);
-        when(schemeManager.get(isA(GroupVersionKind.class)))
-            .thenThrow(SchemeNotFoundException.class);
+        when(schemeManager.get(eq(UnRegisteredExtension.class))).thenThrow(SchemeNotFoundException.class);
+        when(schemeManager.get(isA(GroupVersionKind.class))).thenThrow(SchemeNotFoundException.class);
 
-        assertThrows(SchemeNotFoundException.class,
-            () -> client.list(UnRegisteredExtension.class, null,
-                null));
-        assertThrows(SchemeNotFoundException.class,
-            () -> client.list(UnRegisteredExtension.class, null, null, 0, 10));
-        assertThrows(SchemeNotFoundException.class,
-            () -> client.fetch(UnRegisteredExtension.class, "fake"));
-        assertThrows(SchemeNotFoundException.class, () ->
-            client.fetch(fromAPIVersionAndKind("fake.halo.run/v1alpha1", "UnRegistered"), "fake"));
+        assertThrows(SchemeNotFoundException.class, () -> client.list(UnRegisteredExtension.class, null, null));
+        assertThrows(SchemeNotFoundException.class, () -> client.list(UnRegisteredExtension.class, null, null, 0, 10));
+        assertThrows(SchemeNotFoundException.class, () -> client.fetch(UnRegisteredExtension.class, "fake"));
+        assertThrows(
+                SchemeNotFoundException.class,
+                () -> client.fetch(fromAPIVersionAndKind("fake.halo.run/v1alpha1", "UnRegistered"), "fake"));
 
         when(converter.convertTo(any())).thenThrow(SchemeNotFoundException.class);
         StepVerifier.create(client.create(createFakeExtension("fake", null)))
-            .verifyError(SchemeNotFoundException.class);
+                .verifyError(SchemeNotFoundException.class);
 
         assertThrows(SchemeNotFoundException.class, () -> {
             when(converter.convertTo(any())).thenThrow(SchemeNotFoundException.class);
@@ -173,8 +160,7 @@ class ReactiveExtensionClientTest {
     void shouldReturnEmptyExtensions() {
         when(storeClient.listByNamePrefix(anyString())).thenReturn(Flux.empty());
         var fakes = client.list(FakeExtension.class, null, null);
-        StepVerifier.create(fakes)
-            .verifyComplete();
+        StepVerifier.create(fakes).verifyComplete();
     }
 
     @Test
@@ -182,40 +168,144 @@ class ReactiveExtensionClientTest {
         var fake1 = createFakeExtension("fake-01", 1L);
         var fake2 = createFakeExtension("fake-02", 1L);
 
-        when(
-            converter.convertFrom(FakeExtension.class, createExtensionStore("fake-01"))).thenReturn(
-            fake1);
-        when(
-            converter.convertFrom(FakeExtension.class, createExtensionStore("fake-02"))).thenReturn(
-            fake2);
-        when(storeClient.listByNamePrefix(anyString())).thenReturn(
-            Flux.fromIterable(
-                List.of(createExtensionStore("fake-01"), createExtensionStore("fake-02"))));
+        when(converter.convertFrom(FakeExtension.class, createExtensionStore("fake-01")))
+                .thenReturn(fake1);
+        when(converter.convertFrom(FakeExtension.class, createExtensionStore("fake-02")))
+                .thenReturn(fake2);
+        when(storeClient.listByNamePrefix(anyString()))
+                .thenReturn(
+                        Flux.fromIterable(List.of(createExtensionStore("fake-01"), createExtensionStore("fake-02"))));
 
         // without filter and sorter
-        Flux<FakeExtension> fakes =
-            client.list(FakeExtension.class, null, null);
-        StepVerifier.create(fakes)
-            .expectNext(fake1)
-            .expectNext(fake2)
-            .verifyComplete();
+        Flux<FakeExtension> fakes = client.list(FakeExtension.class, null, null);
+        StepVerifier.create(fakes).expectNext(fake1).expectNext(fake2).verifyComplete();
 
         // with filter
-        fakes = client.list(FakeExtension.class, fake -> {
-            String name = fake.getMetadata().getName();
-            return "fake-01".equals(name);
-        }, null);
-        StepVerifier.create(fakes)
-            .expectNext(fake1)
-            .verifyComplete();
+        fakes = client.list(
+                FakeExtension.class,
+                fake -> {
+                    String name = fake.getMetadata().getName();
+                    return "fake-01".equals(name);
+                },
+                null);
+        StepVerifier.create(fakes).expectNext(fake1).verifyComplete();
 
         // with sorter
-        fakes = client.list(FakeExtension.class, null,
-            reverseOrder(comparing(fake -> fake.getMetadata().getName())));
-        StepVerifier.create(fakes)
-            .expectNext(fake2)
-            .expectNext(fake1)
-            .verifyComplete();
+        fakes = client.list(
+                FakeExtension.class,
+                null,
+                reverseOrder(comparing(fake -> fake.getMetadata().getName())));
+        StepVerifier.create(fakes).expectNext(fake2).expectNext(fake1).verifyComplete();
+    }
+
+    @Test
+    void shouldListAllInBatches() {
+        var names = IntStream.rangeClosed(1, 2500).mapToObj(i -> "fake-" + i).toList();
+        when(indexEngine.retrieveAll(eq(FakeExtension.class), any(ListOptions.class), any(Sort.class)))
+                .thenReturn(names);
+        when(storeClient.listByNames(anyList())).thenAnswer(invocation -> {
+            List<String> batch = invocation.getArgument(0);
+            return Flux.fromIterable(batch).map(this::createExtensionStore);
+        });
+        when(converter.convertFrom(eq(FakeExtension.class), any(ExtensionStore.class)))
+                .thenAnswer(invocation -> {
+                    var store = invocation.getArgument(1, ExtensionStore.class);
+                    return createFakeExtension(store.getName(), 1L);
+                });
+
+        StepVerifier.create(client.listAll(FakeExtension.class, new ListOptions(), Sort.unsorted()))
+                .expectNextCount(2500)
+                .verifyComplete();
+
+        var captor = ArgumentCaptor.forClass(List.class);
+        verify(storeClient, times(3)).listByNames(captor.capture());
+        assertEquals(
+                List.of(1000, 1000, 500),
+                captor.getAllValues().stream().map(List::size).toList());
+    }
+
+    @Test
+    void shouldRunQueryComputationOnConfiguredScheduler() {
+        var eventLoop = Schedulers.newSingle("test-event-loop");
+        var queryScheduler = Schedulers.newSingle("test-query-scheduler");
+        try {
+            client.setQueryScheduler(queryScheduler);
+            var queryThread = new AtomicReference<Thread>();
+
+            lenient()
+                    .when(indexEngine.retrieveAll(eq(FakeExtension.class), any(ListOptions.class), any(Sort.class)))
+                    .thenAnswer(invocation -> {
+                        queryThread.set(Thread.currentThread());
+                        return List.of();
+                    });
+            lenient()
+                    .when(indexEngine.retrieve(eq(FakeExtension.class), any(ListOptions.class), any(PageRequest.class)))
+                    .thenAnswer(invocation -> {
+                        queryThread.set(Thread.currentThread());
+                        return new ListResult<>(1, 10, 0L, List.of());
+                    });
+            lenient()
+                    .when(indexEngine.retrieveTopN(
+                            eq(FakeExtension.class), any(ListOptions.class), any(Sort.class), anyInt()))
+                    .thenAnswer(invocation -> {
+                        queryThread.set(Thread.currentThread());
+                        return List.of();
+                    });
+            lenient()
+                    .when(indexEngine.count(eq(FakeExtension.class), any(ListOptions.class)))
+                    .thenAnswer(invocation -> {
+                        queryThread.set(Thread.currentThread());
+                        return 0L;
+                    });
+            lenient().when(storeClient.listByNames(anyList())).thenReturn(Flux.empty());
+
+            var queries = List.<Supplier<Publisher<?>>>of(
+                    () -> client.listAll(FakeExtension.class, new ListOptions(), Sort.unsorted()),
+                    () -> client.listAllNames(FakeExtension.class, new ListOptions(), Sort.unsorted()),
+                    () -> client.listTopNames(FakeExtension.class, new ListOptions(), Sort.unsorted(), 10),
+                    () -> client.listBy(FakeExtension.class, new ListOptions(), PageRequestImpl.of(1, 10)),
+                    () -> client.listNamesBy(FakeExtension.class, new ListOptions(), PageRequestImpl.of(1, 10)),
+                    () -> client.countBy(FakeExtension.class, new ListOptions()));
+
+            for (var query : queries) {
+                queryThread.set(null);
+                StepVerifier.create(Flux.from(query.get()).subscribeOn(eventLoop))
+                        .thenConsumeWhile(item -> true)
+                        .verifyComplete();
+                assertNotNull(queryThread.get(), "The index engine was not invoked");
+                assertTrue(
+                        queryThread.get().getName().startsWith("test-query-scheduler"),
+                        () -> "Unexpected query thread: " + queryThread.get().getName());
+            }
+        } finally {
+            eventLoop.dispose();
+            queryScheduler.dispose();
+        }
+    }
+
+    @Test
+    void shouldCompleteQueryWhenCallerBlocksOnSharedScheduler() {
+        var sharedScheduler = Schedulers.newBoundedElastic(1, 10, "test-shared-scheduler");
+        var queryScheduler = Schedulers.newBoundedElastic(1, 10, "test-query-scheduler");
+        try {
+            client.setScheduler(sharedScheduler);
+            client.setQueryScheduler(queryScheduler);
+
+            when(indexEngine.retrieve(eq(FakeExtension.class), any(ListOptions.class), any(PageRequest.class)))
+                    .thenAnswer(invocation -> new ListResult<>(1, 10, 0L, List.of()));
+            when(storeClient.listByNames(anyList())).thenReturn(Flux.empty());
+
+            var result = Mono.fromCallable(
+                            () -> client.listBy(FakeExtension.class, new ListOptions(), PageRequestImpl.of(1, 10))
+                                    .block(Duration.ofSeconds(2)))
+                    .subscribeOn(sharedScheduler)
+                    .block(Duration.ofSeconds(5));
+
+            assertNotNull(result);
+        } finally {
+            sharedScheduler.dispose();
+            queryScheduler.dispose();
+        }
     }
 
     @Test
@@ -224,52 +314,54 @@ class ReactiveExtensionClientTest {
         var fake2 = createFakeExtension("fake-02", 1L);
         var fake3 = createFakeExtension("fake-03", 1L);
 
-        when(
-            converter.convertFrom(FakeExtension.class, createExtensionStore("fake-01"))).thenReturn(
-            fake1);
-        when(
-            converter.convertFrom(FakeExtension.class, createExtensionStore("fake-02"))).thenReturn(
-            fake2);
-        when(
-            converter.convertFrom(FakeExtension.class, createExtensionStore("fake-03"))).thenReturn(
-            fake3);
+        when(converter.convertFrom(FakeExtension.class, createExtensionStore("fake-01")))
+                .thenReturn(fake1);
+        when(converter.convertFrom(FakeExtension.class, createExtensionStore("fake-02")))
+                .thenReturn(fake2);
+        when(converter.convertFrom(FakeExtension.class, createExtensionStore("fake-03")))
+                .thenReturn(fake3);
 
-        when(storeClient.listByNamePrefix(anyString())).thenReturn(Flux.fromIterable(
-            List.of(createExtensionStore("fake-01"), createExtensionStore("fake-02"),
-                createExtensionStore("fake-03"))));
+        when(storeClient.listByNamePrefix(anyString()))
+                .thenReturn(Flux.fromIterable(List.of(
+                        createExtensionStore("fake-01"),
+                        createExtensionStore("fake-02"),
+                        createExtensionStore("fake-03"))));
 
         // without filter and sorter.
         var fakes = client.list(FakeExtension.class, null, null, 1, 10);
         StepVerifier.create(fakes)
-            .expectNext(new ListResult<>(1, 10, 3, List.of(fake1, fake2, fake3)))
-            .verifyComplete();
+                .expectNext(new ListResult<>(1, 10, 3, List.of(fake1, fake2, fake3)))
+                .verifyComplete();
 
         // out of page range
         fakes = client.list(FakeExtension.class, null, null, 100, 10);
         StepVerifier.create(fakes)
-            .expectNext(new ListResult<>(100, 10, 3, emptyList()))
-            .verifyComplete();
+                .expectNext(new ListResult<>(100, 10, 3, emptyList()))
+                .verifyComplete();
 
         // with filter only
-        fakes =
-            client.list(FakeExtension.class, fake -> "fake-03".equals(fake.getMetadata().getName()),
-                null, 1, 10);
+        fakes = client.list(
+                FakeExtension.class, fake -> "fake-03".equals(fake.getMetadata().getName()), null, 1, 10);
         StepVerifier.create(fakes)
-            .expectNext(new ListResult<>(1, 10, 1, List.of(fake3)))
-            .verifyComplete();
+                .expectNext(new ListResult<>(1, 10, 1, List.of(fake3)))
+                .verifyComplete();
 
         // with sorter only
-        fakes = client.list(FakeExtension.class, null,
-            reverseOrder(comparing(fake -> fake.getMetadata().getName())), 1, 10);
+        fakes = client.list(
+                FakeExtension.class,
+                null,
+                reverseOrder(comparing(fake -> fake.getMetadata().getName())),
+                1,
+                10);
         StepVerifier.create(fakes)
-            .expectNext(new ListResult<>(1, 10, 3, List.of(fake3, fake2, fake1)))
-            .verifyComplete();
+                .expectNext(new ListResult<>(1, 10, 3, List.of(fake3, fake2, fake1)))
+                .verifyComplete();
 
         // without page
         fakes = client.list(FakeExtension.class, null, null, 0, 0);
         StepVerifier.create(fakes)
-            .expectNext(new ListResult<>(0, 0, 3, List.of(fake1, fake2, fake3)))
-            .verifyComplete();
+                .expectNext(new ListResult<>(0, 0, 3, List.of(fake1, fake2, fake3)))
+                .verifyComplete();
     }
 
     @Test
@@ -278,8 +370,7 @@ class ReactiveExtensionClientTest {
 
         var fake = client.fetch(FakeExtension.class, "fake");
 
-        StepVerifier.create(fake)
-            .verifyComplete();
+        StepVerifier.create(fake).verifyComplete();
 
         verify(converter, times(0)).convertFrom(any(), any());
         verify(storeClient, times(1)).fetchByName(any());
@@ -287,12 +378,10 @@ class ReactiveExtensionClientTest {
 
     @Test
     void shouldNotFetchUnstructured() {
-        when(schemeManager.get(isA(GroupVersionKind.class)))
-            .thenReturn(fakeScheme);
+        when(schemeManager.get(isA(GroupVersionKind.class))).thenReturn(fakeScheme);
         when(storeClient.fetchByName(any())).thenReturn(Mono.empty());
         var unstructuredFake = client.fetch(fakeScheme.groupVersionKind(), "fake");
-        StepVerifier.create(unstructuredFake)
-            .verifyComplete();
+        StepVerifier.create(unstructuredFake).verifyComplete();
 
         verify(converter, times(0)).convertFrom(any(), any());
         verify(schemeManager, times(1)).get(isA(GroupVersionKind.class));
@@ -302,64 +391,48 @@ class ReactiveExtensionClientTest {
     @Test
     void shouldFetchAnExtension() {
         var storeName = "/registry/fake.halo.run/fakes/fake";
-        when(storeClient.fetchByName(storeName)).thenReturn(
-            Mono.just(createExtensionStore(storeName)));
+        when(storeClient.fetchByName(storeName)).thenReturn(Mono.just(createExtensionStore(storeName)));
 
-        when(
-            converter.convertFrom(FakeExtension.class, createExtensionStore(storeName))).thenReturn(
-            createFakeExtension("fake", 1L));
+        when(converter.convertFrom(FakeExtension.class, createExtensionStore(storeName)))
+                .thenReturn(createFakeExtension("fake", 1L));
 
         var fake = client.fetch(FakeExtension.class, "fake");
-        StepVerifier.create(fake)
-            .expectNext(createFakeExtension("fake", 1L))
-            .verifyComplete();
+        StepVerifier.create(fake).expectNext(createFakeExtension("fake", 1L)).verifyComplete();
 
         verify(storeClient, times(1)).fetchByName(eq(storeName));
-        verify(converter, times(1)).convertFrom(eq(FakeExtension.class),
-            eq(createExtensionStore(storeName)));
+        verify(converter, times(1)).convertFrom(eq(FakeExtension.class), eq(createExtensionStore(storeName)));
     }
 
     @Test
     void shouldFetchUnstructuredExtension() throws JsonProcessingException {
         var storeName = "/registry/fake.halo.run/fakes/fake";
-        when(storeClient.fetchByName(storeName)).thenReturn(
-            Mono.just(createExtensionStore(storeName)));
-        when(schemeManager.get(isA(GroupVersionKind.class)))
-            .thenReturn(fakeScheme);
+        when(storeClient.fetchByName(storeName)).thenReturn(Mono.just(createExtensionStore(storeName)));
+        when(schemeManager.get(isA(GroupVersionKind.class))).thenReturn(fakeScheme);
         when(converter.convertFrom(Unstructured.class, createExtensionStore(storeName)))
-            .thenReturn(createUnstructured());
+                .thenReturn(createUnstructured());
 
         var fake = client.fetch(fakeScheme.groupVersionKind(), "fake");
-        StepVerifier.create(fake)
-            .expectNext(createUnstructured())
-            .verifyComplete();
+        StepVerifier.create(fake).expectNext(createUnstructured()).verifyComplete();
 
         verify(storeClient, times(1)).fetchByName(eq(storeName));
         verify(schemeManager, times(1)).get(isA(GroupVersionKind.class));
-        verify(converter, times(1)).convertFrom(eq(Unstructured.class),
-            eq(createExtensionStore(storeName)));
+        verify(converter, times(1)).convertFrom(eq(Unstructured.class), eq(createExtensionStore(storeName)));
     }
 
     @Test
     void shouldCreateSuccessfully() {
         var fake = createFakeExtension("fake", null);
-        when(converter.convertTo(any())).thenReturn(
-            createExtensionStore("/registry/fake.halo.run/fakes/fake"));
-        when(storeClient.create(any(), any())).thenReturn(
-            Mono.just(createExtensionStore("/registry/fake.halo.run/fakes/fake")));
+        when(converter.convertTo(any())).thenReturn(createExtensionStore("/registry/fake.halo.run/fakes/fake"));
+        when(storeClient.create(any(), any()))
+                .thenReturn(Mono.just(createExtensionStore("/registry/fake.halo.run/fakes/fake")));
         when(converter.convertFrom(same(FakeExtension.class), any())).thenReturn(fake);
+        doNothing().when(indexEngine).insert(any());
 
-        var indexer = mock(Indexer.class);
-        when(indexerFactory.getIndexer(eq(fake.groupVersionKind()))).thenReturn(indexer);
-
-        StepVerifier.create(client.create(fake))
-            .expectNext(fake)
-            .verifyComplete();
+        StepVerifier.create(client.create(fake)).expectNext(fake).verifyComplete();
 
         verify(converter, times(1)).convertTo(eq(fake));
         verify(storeClient, times(1)).create(eq("/registry/fake.halo.run/fakes/fake"), any());
         assertNotNull(fake.getMetadata().getCreationTimestamp());
-        verify(indexer).indexRecord(eq(fake));
     }
 
     @Test
@@ -367,18 +440,13 @@ class ReactiveExtensionClientTest {
         var fake = createFakeExtension("fake", null);
         fake.getMetadata().setName("");
         fake.getMetadata().setGenerateName("fake-");
-        when(converter.convertTo(any())).thenReturn(
-            createExtensionStore("/registry/fake.halo.run/fakes/fake"));
-        when(storeClient.create(any(), any())).thenReturn(
-            Mono.just(createExtensionStore("/registry/fake.halo.run/fakes/fake")));
+        when(converter.convertTo(any())).thenReturn(createExtensionStore("/registry/fake.halo.run/fakes/fake"));
+        when(storeClient.create(any(), any()))
+                .thenReturn(Mono.just(createExtensionStore("/registry/fake.halo.run/fakes/fake")));
         when(converter.convertFrom(same(FakeExtension.class), any())).thenReturn(fake);
+        doNothing().when(indexEngine).insert(any());
 
-        var indexer = mock(Indexer.class);
-        when(indexerFactory.getIndexer(eq(fake.groupVersionKind()))).thenReturn(indexer);
-
-        StepVerifier.create(client.create(fake))
-            .expectNext(fake)
-            .verifyComplete();
+        StepVerifier.create(client.create(fake)).expectNext(fake).verifyComplete();
 
         verify(converter, times(1)).convertTo(argThat(ext -> {
             var name = ext.getMetadata().getName();
@@ -386,7 +454,6 @@ class ReactiveExtensionClientTest {
         }));
         verify(storeClient, times(1)).create(eq("/registry/fake.halo.run/fakes/fake"), any());
         assertNotNull(fake.getMetadata().getCreationTimestamp());
-        verify(indexer).indexRecord(eq(fake));
     }
 
     @Test
@@ -395,8 +462,7 @@ class ReactiveExtensionClientTest {
         fake.getMetadata().setName("");
         fake.getMetadata().setGenerateName("");
 
-        StepVerifier.create(client.create(fake))
-            .verifyError(IllegalArgumentException.class);
+        StepVerifier.create(client.create(fake)).verifyError(IllegalArgumentException.class);
     }
 
     @Test
@@ -404,40 +470,29 @@ class ReactiveExtensionClientTest {
         var fake = createFakeExtension("fake", null);
         fake.getMetadata().setName("");
         fake.getMetadata().setGenerateName("fake-");
-        when(converter.convertTo(any())).thenReturn(
-            createExtensionStore("/registry/fake.halo.run/fakes/fake"));
+        when(converter.convertTo(any())).thenReturn(createExtensionStore("/registry/fake.halo.run/fakes/fake"));
         when(storeClient.create(any(), any())).thenThrow(DataIntegrityViolationException.class);
 
         StepVerifier.create(client.create(fake))
-            .expectErrorMatches(Exceptions::isRetryExhausted)
-            .verify();
+                .expectErrorMatches(Exceptions::isRetryExhausted)
+                .verify();
     }
 
     @Test
     void shouldCreateUsingUnstructuredSuccessfully() throws JsonProcessingException {
         var fake = createUnstructured();
 
-        when(converter.convertTo(any())).thenReturn(
-            createExtensionStore("/registry/fake.halo.run/fakes/fake"));
-        when(storeClient.create(any(), any())).thenReturn(
-            Mono.just(createExtensionStore("/registry/fake.halo.run/fakes/fake")));
+        when(converter.convertTo(any())).thenReturn(createExtensionStore("/registry/fake.halo.run/fakes/fake"));
+        when(storeClient.create(any(), any()))
+                .thenReturn(Mono.just(createExtensionStore("/registry/fake.halo.run/fakes/fake")));
         when(converter.convertFrom(same(Unstructured.class), any())).thenReturn(fake);
+        doNothing().when(indexEngine).insert(any());
 
-        var indexer = mock(Indexer.class);
-        when(indexerFactory.getIndexer(eq(fake.groupVersionKind()))).thenReturn(indexer);
-
-        StepVerifier.create(client.create(fake))
-            .expectNext(fake)
-            .verifyComplete();
+        StepVerifier.create(client.create(fake)).expectNext(fake).verifyComplete();
 
         verify(converter, times(1)).convertTo(eq(fake));
         verify(storeClient, times(1)).create(eq("/registry/fake.halo.run/fakes/fake"), any());
         assertNotNull(fake.getMetadata().getCreationTimestamp());
-
-        verify(indexer).indexRecord(assertArg(ext -> {
-            assertInstanceOf(FakeExtension.class, ext);
-            assertEquals("fake", ext.getMetadata().getName());
-        }));
     }
 
     @Test
@@ -445,12 +500,10 @@ class ReactiveExtensionClientTest {
         var fake = createFakeExtension("fake", 2L);
         fake.getMetadata().setLabels(Map.of("new", "true"));
         var storeName = "/registry/fake.halo.run/fakes/fake";
-        when(converter.convertTo(any())).thenReturn(
-            createExtensionStore(storeName, 2L));
-        when(storeClient.update(any(), any(), any())).thenReturn(
-            Mono.just(createExtensionStore(storeName, 2L)));
-        when(storeClient.fetchByName(storeName)).thenReturn(
-            Mono.just(createExtensionStore(storeName, 1L)));
+        when(converter.convertTo(any())).thenReturn(createExtensionStore(storeName, 2L));
+        when(storeClient.update(any(), any(), any())).thenReturn(Mono.just(createExtensionStore(storeName, 2L)));
+        when(storeClient.fetchByName(storeName)).thenReturn(Mono.just(createExtensionStore(storeName, 1L)));
+        doNothing().when(indexEngine).update(any());
 
         var oldFake = createFakeExtension("fake", 2L);
         oldFake.getMetadata().setLabels(Map.of("old", "true"));
@@ -458,38 +511,28 @@ class ReactiveExtensionClientTest {
         var updatedFake = createFakeExtension("fake", 3L);
         updatedFake.getMetadata().setLabels(Map.of("updated", "true"));
         when(converter.convertFrom(same(FakeExtension.class), any()))
-            .thenReturn(oldFake)
-            .thenReturn(updatedFake);
+                .thenReturn(oldFake)
+                .thenReturn(updatedFake);
 
-        var indexer = mock(Indexer.class);
-        when(indexerFactory.getIndexer(eq(fake.groupVersionKind()))).thenReturn(indexer);
-
-        StepVerifier.create(client.update(fake))
-            .expectNext(updatedFake)
-            .verifyComplete();
+        StepVerifier.create(client.update(fake)).expectNext(updatedFake).verifyComplete();
 
         verify(storeClient).fetchByName(storeName);
         verify(converter).convertTo(isA(JsonExtension.class));
         verify(converter, times(2)).convertFrom(same(FakeExtension.class), any());
-        verify(storeClient)
-            .update(eq("/registry/fake.halo.run/fakes/fake"), eq(2L), any());
-        verify(indexer).updateRecord(eq(updatedFake));
+        verify(storeClient).update(eq("/registry/fake.halo.run/fakes/fake"), eq(2L), any());
     }
 
     @Test
     void shouldNotUpdateIfExtensionNotChange() {
         var fake = createFakeExtension("fake", 2L);
         var storeName = "/registry/fake.halo.run/fakes/fake";
-        when(storeClient.fetchByName(storeName)).thenReturn(
-            Mono.just(createExtensionStore(storeName, 1L)));
+        when(storeClient.fetchByName(storeName)).thenReturn(Mono.just(createExtensionStore(storeName, 1L)));
 
         var oldFake = createFakeExtension("fake", 2L);
 
         when(converter.convertFrom(same(FakeExtension.class), any())).thenReturn(oldFake);
 
-        StepVerifier.create(client.update(fake))
-            .expectNext(fake)
-            .verifyComplete();
+        StepVerifier.create(client.update(fake)).expectNext(fake).verifyComplete();
 
         verify(storeClient).fetchByName(storeName);
         verify(converter).convertFrom(same(FakeExtension.class), any());
@@ -501,8 +544,7 @@ class ReactiveExtensionClientTest {
     void shouldNotUpdateIfUnstructuredNotChange() throws JsonProcessingException {
         var storeName = "/registry/fake.halo.run/fakes/fake";
         var extensionStore = createExtensionStore(storeName, 2L);
-        when(storeClient.fetchByName(storeName)).thenReturn(
-            Mono.just(extensionStore));
+        when(storeClient.fetchByName(storeName)).thenReturn(Mono.just(extensionStore));
 
         var fakeJson = objectMapper.writeValueAsString(createFakeExtension("fake", 2L));
         var oldFakeJson = objectMapper.writeValueAsString(createFakeExtension("fake", 2L));
@@ -513,9 +555,7 @@ class ReactiveExtensionClientTest {
 
         when(converter.convertFrom(Unstructured.class, extensionStore)).thenReturn(oldFake);
 
-        StepVerifier.create(client.update(fake))
-            .expectNext(fake)
-            .verifyComplete();
+        StepVerifier.create(client.update(fake)).expectNext(fake).verifyComplete();
 
         verify(storeClient).fetchByName(storeName);
         verify(converter).convertFrom(Unstructured.class, extensionStore);
@@ -528,46 +568,35 @@ class ReactiveExtensionClientTest {
         var fake = createFakeExtension("fake", 2L);
         fake.getStatus().setState("new-state");
         var storeName = "/registry/fake.halo.run/fakes/fake";
-        when(converter.convertTo(any())).thenReturn(
-            createExtensionStore(storeName, 2L));
-        when(storeClient.update(any(), any(), any())).thenReturn(
-            Mono.just(createExtensionStore(storeName, 2L)));
-        when(storeClient.fetchByName(storeName)).thenReturn(
-            Mono.just(createExtensionStore(storeName, 1L)));
+        when(converter.convertTo(any())).thenReturn(createExtensionStore(storeName, 2L));
+        when(storeClient.update(any(), any(), any())).thenReturn(Mono.just(createExtensionStore(storeName, 2L)));
+        when(storeClient.fetchByName(storeName)).thenReturn(Mono.just(createExtensionStore(storeName, 1L)));
+        doNothing().when(indexEngine).update(any());
 
         var oldFake = createFakeExtension("fake", 2L);
         oldFake.getStatus().setState("old-state");
 
         var updatedFake = createFakeExtension("fake", 3L);
         when(converter.convertFrom(same(FakeExtension.class), any()))
-            .thenReturn(oldFake)
-            .thenReturn(updatedFake);
+                .thenReturn(oldFake)
+                .thenReturn(updatedFake);
 
-        var indexer = mock(Indexer.class);
-        when(indexerFactory.getIndexer(eq(fake.groupVersionKind()))).thenReturn(indexer);
-
-        StepVerifier.create(client.update(fake))
-            .expectNext(updatedFake)
-            .verifyComplete();
+        StepVerifier.create(client.update(fake)).expectNext(updatedFake).verifyComplete();
 
         verify(storeClient).fetchByName(storeName);
         verify(converter).convertTo(isA(JsonExtension.class));
         verify(converter, times(2)).convertFrom(same(FakeExtension.class), any());
-        verify(storeClient)
-            .update(eq("/registry/fake.halo.run/fakes/fake"), eq(2L), any());
-        verify(indexer).updateRecord(eq(updatedFake));
+        verify(storeClient).update(eq("/registry/fake.halo.run/fakes/fake"), eq(2L), any());
     }
 
     @Test
     void shouldUpdateUnstructuredSuccessfully() throws JsonProcessingException {
         var fake = createUnstructured();
         var name = "/registry/fake.halo.run/fakes/fake";
-        when(converter.convertTo(any()))
-            .thenReturn(createExtensionStore(name, 12345L));
-        when(storeClient.update(any(), any(), any()))
-            .thenReturn(Mono.just(createExtensionStore(name, 12345L)));
-        when(storeClient.fetchByName(name))
-            .thenReturn(Mono.just(createExtensionStore(name, 12346L)));
+        when(converter.convertTo(any())).thenReturn(createExtensionStore(name, 12345L));
+        when(storeClient.update(any(), any(), any())).thenReturn(Mono.just(createExtensionStore(name, 12345L)));
+        when(storeClient.fetchByName(name)).thenReturn(Mono.just(createExtensionStore(name, 12346L)));
+        doNothing().when(indexEngine).update(any());
 
         var oldFake = createUnstructured();
         oldFake.getMetadata().setLabels(Map.of("old", "true"));
@@ -575,71 +604,52 @@ class ReactiveExtensionClientTest {
         var updatedFake = createUnstructured();
         updatedFake.getMetadata().setLabels(Map.of("updated", "true"));
         when(converter.convertFrom(same(Unstructured.class), any()))
-            .thenReturn(oldFake)
-            .thenReturn(updatedFake);
+                .thenReturn(oldFake)
+                .thenReturn(updatedFake);
 
-        var indexer = mock(Indexer.class);
-        when(indexerFactory.getIndexer(eq(fake.groupVersionKind()))).thenReturn(indexer);
-
-        StepVerifier.create(client.update(fake))
-            .expectNext(updatedFake)
-            .verifyComplete();
+        StepVerifier.create(client.update(fake)).expectNext(updatedFake).verifyComplete();
 
         verify(storeClient).fetchByName(name);
         verify(converter).convertTo(isA(JsonExtension.class));
         verify(converter, times(2)).convertFrom(same(Unstructured.class), any());
-        verify(storeClient)
-            .update(eq("/registry/fake.halo.run/fakes/fake"), eq(12345L), any());
-        verify(indexer).updateRecord(assertArg(ext -> {
-            assertInstanceOf(FakeExtension.class, ext);
-            assertEquals("fake", ext.getMetadata().getName());
-        }));
+        verify(storeClient).update(eq("/registry/fake.halo.run/fakes/fake"), eq(12345L), any());
     }
 
     @Test
     void shouldDeleteSuccessfully() {
         var fake = createFakeExtension("fake", 2L);
-        when(converter.convertTo(any())).thenReturn(
-            createExtensionStore("/registry/fake.halo.run/fakes/fake"));
-        when(storeClient.update(any(), any(), any())).thenReturn(
-            Mono.just(createExtensionStore("/registry/fake.halo.run/fakes/fake")));
+        when(converter.convertTo(any())).thenReturn(createExtensionStore("/registry/fake.halo.run/fakes/fake"));
+        when(storeClient.update(any(), any(), any()))
+                .thenReturn(Mono.just(createExtensionStore("/registry/fake.halo.run/fakes/fake")));
         when(converter.convertFrom(same(FakeExtension.class), any())).thenReturn(fake);
+        doNothing().when(indexEngine).update(any());
 
-        var indexer = mock(Indexer.class);
-        when(indexerFactory.getIndexer(eq(fake.groupVersionKind()))).thenReturn(indexer);
-
-        StepVerifier.create(client.delete(fake))
-            .expectNext(fake)
-            .verifyComplete();
+        StepVerifier.create(client.delete(fake)).expectNext(fake).verifyComplete();
 
         verify(converter, times(1)).convertTo(any());
         verify(storeClient, times(1)).update(any(), any(), any());
         verify(storeClient, never()).delete(any(), any());
-        verify(indexer).updateRecord(eq(fake));
     }
 
     @Test
     void shouldGetJsonExtension() {
         var storeName = "/registry/fake.halo.run/fakes/fake";
-        when(storeClient.fetchByName(storeName)).thenReturn(
-            Mono.just(createExtensionStore(storeName)));
+        when(storeClient.fetchByName(storeName)).thenReturn(Mono.just(createExtensionStore(storeName)));
 
         var fake = createFakeExtension("fake", 1L);
         var expectedJsonExt = objectMapper.convertValue(fake, JsonExtension.class);
 
         when(converter.convertFrom(JsonExtension.class, createExtensionStore(storeName)))
-            .thenReturn(expectedJsonExt);
+                .thenReturn(expectedJsonExt);
 
         var gvk = Scheme.buildFromType(FakeExtension.class).groupVersionKind();
         StepVerifier.create(client.getJsonExtension(gvk, "fake"))
-            .expectNext(expectedJsonExt)
-            .verifyComplete();
+                .expectNext(expectedJsonExt)
+                .verifyComplete();
 
         verify(storeClient, times(1)).fetchByName(eq(storeName));
-        verify(converter, times(1)).convertFrom(eq(JsonExtension.class),
-            eq(createExtensionStore(storeName)));
+        verify(converter, times(1)).convertFrom(eq(JsonExtension.class), eq(createExtensionStore(storeName)));
     }
-
 
     @Nested
     @DisplayName("Extension watcher test")
@@ -692,45 +702,64 @@ class ReactiveExtensionClientTest {
         }
 
         @Test
-        void shouldWatchRealType() {
-            var extensionStore = createExtensionStore("/registry/fake.halo.run/fakes/fake");
+        void shouldWatchRealTypeOnAdd() {
+            var name = "/registry/fake.halo.run/fakes/fake";
+            var extensionStore = createExtensionStore(name);
             var fake = createFakeExtension("fake", 1L);
             var unstructured = Unstructured.OBJECT_MAPPER.convertValue(fake, Unstructured.class);
 
-            when(storeClient.fetchByName(extensionStore.getName()))
-                .thenReturn(Mono.just(extensionStore));
-            when(converter.convertTo(any())).thenReturn(extensionStore);
-            when(converter.convertFrom(same(Unstructured.class), any())).thenReturn(unstructured);
+            when(converter.convertTo(unstructured)).thenReturn(extensionStore);
+            when(converter.convertFrom(Unstructured.class, extensionStore)).thenReturn(unstructured);
+            when(storeClient.create(eq(name), any(byte[].class))).thenReturn(Mono.just(extensionStore));
+            doNothing().when(watcher).onAdd(isA(FakeExtension.class));
 
-            var indexer = mock(Indexer.class);
-            when(indexerFactory.getIndexer(eq(fake.groupVersionKind()))).thenReturn(indexer);
+            client.create(unstructured)
+                    .as(StepVerifier::create)
+                    .expectNext(unstructured)
+                    .verifyComplete();
+        }
 
-            // on add
-            when(storeClient.create(any(), any())).thenReturn(Mono.just(extensionStore));
-            doNothing().when(watcher).onAdd(any(Extension.class));
-            StepVerifier.create(client.create(unstructured))
-                .expectNext(unstructured)
-                .verifyComplete();
-            verify(watcher, times(1)).onAdd(isA(FakeExtension.class));
+        @Test
+        void shouldWatchRealTypeOnUpdate() {
+            var name = "/registry/fake.halo.run/fakes/fake";
 
-            // on update
-            when(storeClient.update(any(), any(), any())).thenReturn(Mono.just(extensionStore));
+            var oldExtensionStore = createExtensionStore(name, 1L);
+            var extensionStore = createExtensionStore(name, 2L);
+            var oldFake = createFakeExtension("fake", 1L);
+            var fake = createFakeExtension("fake", 2L);
+            var oldUnstructured = Unstructured.OBJECT_MAPPER.convertValue(oldFake, Unstructured.class);
+            var unstructured = Unstructured.OBJECT_MAPPER.convertValue(fake, Unstructured.class);
 
-            doNothing().when(watcher).onUpdate(any(), any());
-            StepVerifier.create(client.update(unstructured))
-                .expectNext(unstructured)
-                .verifyComplete();
-            verify(watcher, times(1))
-                .onUpdate(isA(FakeExtension.class), isA(FakeExtension.class));
+            when(storeClient.fetchByName(name)).thenReturn(Mono.just(oldExtensionStore));
+            when(converter.convertFrom(Unstructured.class, oldExtensionStore)).thenReturn(oldUnstructured);
+            when(converter.convertFrom(Unstructured.class, extensionStore)).thenReturn(unstructured);
+            when(converter.convertTo(isA(JsonExtension.class))).thenReturn(extensionStore);
+            when(storeClient.update(eq(name), eq(2L), any(byte[].class))).thenReturn(Mono.just(extensionStore));
+            doNothing().when(watcher).onUpdate(isA(FakeExtension.class), isA(FakeExtension.class));
 
-            // on delete
-            doNothing().when(watcher).onDelete(any());
-            StepVerifier.create(client.delete(unstructured))
-                .expectNext(unstructured)
-                .verifyComplete();
-            verify(watcher, times(1)).onDelete(isA(FakeExtension.class));
+            client.update(unstructured)
+                    .as(StepVerifier::create)
+                    .expectNext(unstructured)
+                    .verifyComplete();
+        }
 
+        @Test
+        void shouldWatchRealTypeOnDelete() {
+            var name = "/registry/fake.halo.run/fakes/fake";
+
+            var extensionStore = createExtensionStore(name, 1L);
+            var fake = createFakeExtension("fake", 1L);
+            var unstructured = Unstructured.OBJECT_MAPPER.convertValue(fake, Unstructured.class);
+
+            when(converter.convertFrom(Unstructured.class, extensionStore)).thenReturn(unstructured);
+            when(converter.convertTo(unstructured)).thenReturn(extensionStore);
+            when(storeClient.update(eq(name), eq(1L), any(byte[].class))).thenReturn(Mono.just(extensionStore));
+            doNothing().when(watcher).onDelete(isA(FakeExtension.class));
+
+            client.delete(unstructured)
+                    .as(StepVerifier::create)
+                    .expectNext(unstructured)
+                    .verifyComplete();
         }
     }
-
 }

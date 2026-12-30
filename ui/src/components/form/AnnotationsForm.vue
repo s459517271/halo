@@ -1,31 +1,50 @@
 <script lang="ts" setup>
 import {
+  getNode,
   reset,
-  submitForm,
   type FormKitNode,
   type FormKitSchemaDefinition,
   type FormKitSchemaNode,
 } from "@formkit/core";
-
-import { IconArrowRight } from "@halo-dev/components";
-
-import { randomUUID } from "@/utils/id";
-import { useThemeStore } from "@console/stores/theme";
 import { getValidationMessages } from "@formkit/validation";
 import type { AnnotationSetting } from "@halo-dev/api-client";
-import { coreApiClient } from "@halo-dev/api-client";
-import { cloneDeep } from "lodash-es";
+import { ucApiClient } from "@halo-dev/api-client";
+import { VAccordion, VAccordionItem } from "@halo-dev/components";
+import { utils } from "@halo-dev/ui-shared";
+import { cloneDeep } from "es-toolkit";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 
-const themeStore = useThemeStore();
+function findArrayItemOriginalKey(node: FormKitNode) {
+  let parent = node.parent;
+  while (parent) {
+    const original = (
+      parent.context as { arrayItemOriginal?: { key?: unknown } } | undefined
+    )?.arrayItemOriginal;
+    if (original) {
+      return typeof original.key === "string" ? original.key : undefined;
+    }
+    parent = parent.parent;
+  }
+  return undefined;
+}
 
 function keyValidationRule(node: FormKitNode) {
-  const validAnnotations = [
-    ...Object.keys(annotations.value),
-    ...customAnnotationsState.value.map((item) => item.key),
-  ];
-  const count = validAnnotations.filter((item) => item === node.value);
-  return count.length < 2;
+  if (!node.value) {
+    return true;
+  }
+  const originalKey = findArrayItemOriginalKey(node);
+  let skippedOriginal = false;
+  const savedKeys = customAnnotationsState.value
+    .map((item) => item.key)
+    .filter((key) => {
+      if (!skippedOriginal && key === originalKey) {
+        skippedOriginal = true;
+        return false;
+      }
+      return true;
+    });
+  const usedKeys = [...Object.keys(annotations.value), ...savedKeys];
+  return !usedKeys.includes(String(node.value));
 }
 
 const props = withDefaults(
@@ -35,42 +54,31 @@ const props = withDefaults(
     value?: {
       [key: string]: string;
     } | null;
+    formData?: unknown;
   }>(),
   {
     value: null,
+    formData: undefined,
   }
 );
 
 const annotationSettings = ref<AnnotationSetting[]>([] as AnnotationSetting[]);
 
-const avaliableAnnotationSettings = computed(() => {
-  return annotationSettings.value.filter((setting) => {
-    if (!setting.metadata.labels?.["theme.halo.run/theme-name"]) {
-      return true;
-    }
-    return (
-      setting.metadata.labels?.["theme.halo.run/theme-name"] ===
-      themeStore.activatedTheme?.metadata.name
-    );
-  });
-});
-
 const handleFetchAnnotationSettings = async () => {
   try {
     const { data } =
-      await coreApiClient.annotationSetting.listAnnotationSetting({
-        labelSelector: [
-          `halo.run/target-ref=${[props.group, props.kind].join("/")}`,
-        ],
+      await ucApiClient.core.annotationSetting.listAvailableAnnotationSettings({
+        targetRef: `${[props.group, props.kind].join("/")}`,
       });
-    annotationSettings.value = data.items;
+    annotationSettings.value = data;
   } catch (error) {
     console.error("Failed to fetch annotation settings", error);
   }
 };
 
-const specFormId = `${randomUUID()}-specForm`;
-const customFormId = `${randomUUID()}-customForm`;
+const specFormId = `${utils.id.uuid()}-specForm`;
+const customFormId = `${utils.id.uuid()}-customForm`;
+const customAnnotationsId = `${utils.id.uuid()}-customAnnotations`;
 const annotations = ref<{
   [key: string]: string;
 }>({});
@@ -89,7 +97,7 @@ const customAnnotations = computed(() => {
 const handleProcessCustomAnnotations = () => {
   let formSchemas: FormKitSchemaNode[] = [];
 
-  avaliableAnnotationSettings.value.forEach((annotationSetting) => {
+  annotationSettings.value.forEach((annotationSetting) => {
     formSchemas = formSchemas.concat(
       annotationSetting.spec?.formSchema as FormKitSchemaNode[]
     );
@@ -166,17 +174,71 @@ watch(
 );
 
 // submit
-
 const specFormInvalid = ref(true);
 const customFormInvalid = ref(true);
 
-const handleSubmit = async () => {
-  if (avaliableAnnotationSettings.value.length) {
-    submitForm(specFormId);
-  } else {
-    specFormInvalid.value = false;
+let specSubmitResolver: (() => void) | undefined;
+let customSubmitResolver: (() => void) | undefined;
+
+const resolveSpecSubmit = () => {
+  specSubmitResolver?.();
+  specSubmitResolver = undefined;
+};
+
+const resolveCustomSubmit = () => {
+  customSubmitResolver?.();
+  customSubmitResolver = undefined;
+};
+
+const commitOpenCustomAnnotation = async () => {
+  const arrayNode = getNode(customAnnotationsId);
+  const commit = (
+    arrayNode?.context as
+      | {
+          commitOpenAccordionItem?: () => Promise<boolean>;
+        }
+      | undefined
+  )?.commitOpenAccordionItem;
+  if (!commit) {
+    return true;
   }
-  submitForm(customFormId);
+  return commit();
+};
+
+const submitCustomForm = async () => {
+  const customFormNode = getNode(customFormId);
+  if (!customFormNode) {
+    customFormInvalid.value = true;
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    customSubmitResolver = resolve;
+    customFormNode.submit();
+  });
+};
+
+const handleSubmit = async () => {
+  if (!annotationSettings.value.length) {
+    specFormInvalid.value = false;
+  } else {
+    const specFormNode = getNode(specFormId);
+    if (!specFormNode) {
+      specFormInvalid.value = true;
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      specSubmitResolver = resolve;
+      specFormNode.submit();
+    });
+    if (specFormInvalid.value) {
+      return;
+    }
+  }
+  if (!(await commitOpenCustomAnnotation())) {
+    customFormInvalid.value = true;
+    return;
+  }
+  await submitCustomForm();
   await nextTick();
 };
 
@@ -186,6 +248,12 @@ const onSpecFormSubmitCheck = async (node?: FormKitNode) => {
   }
   const validations = getValidationMessages(node);
   specFormInvalid.value = validations.size > 0;
+  resolveSpecSubmit();
+};
+
+const onSpecFormSubmit = () => {
+  specFormInvalid.value = false;
+  resolveSpecSubmit();
 };
 
 const onCustomFormSubmitCheck = async (node?: FormKitNode) => {
@@ -194,6 +262,12 @@ const onCustomFormSubmitCheck = async (node?: FormKitNode) => {
   }
   const validations = getValidationMessages(node);
   customFormInvalid.value = validations.size > 0;
+  resolveCustomSubmit();
+};
+
+const onCustomFormSubmit = () => {
+  customFormInvalid.value = false;
+  resolveCustomSubmit();
 };
 
 defineExpose({
@@ -206,102 +280,90 @@ defineExpose({
 
 const showCustomForm = ref(false);
 
-function onCustomFormToggle(e: Event) {
-  showCustomForm.value = (e.target as HTMLDetailsElement).open;
-}
+const customFormOpen = computed({
+  get: () => (showCustomForm.value ? "custom" : undefined),
+  set: (value: string | string[] | undefined) => {
+    showCustomForm.value = value === "custom";
+  },
+});
 </script>
 
 <template>
-  <div class="flex flex-col gap-3 divide-y divide-gray-100">
+  <div class="divide-border flex flex-col gap-3 divide-y">
     <FormKit
-      v-if="annotations && avaliableAnnotationSettings.length > 0"
+      v-if="annotations && annotationSettings.length > 0"
       :id="specFormId"
       v-model="annotations"
       type="form"
       :preserve="true"
+      form-class="pb-4"
       @submit-invalid="onSpecFormSubmitCheck"
-      @submit="specFormInvalid = false"
+      @submit="onSpecFormSubmit"
     >
-      <template
-        v-for="(annotationSetting, index) in avaliableAnnotationSettings"
-      >
+      <template v-for="annotationSetting in annotationSettings">
         <FormKitSchema
           v-if="annotationSetting.spec?.formSchema"
-          :key="index"
+          :key="annotationSetting.metadata.name"
           :schema="
             annotationSetting.spec?.formSchema as FormKitSchemaDefinition
           "
+          :data="{
+            formData,
+          }"
         />
       </template>
     </FormKit>
 
-    <!-- @vue-ignore -->
-    <details
-      :open="showCustomForm"
-      class="flex cursor-pointer flex-col space-y-4 py-4 transition-all first:pt-0"
-      @toggle="onCustomFormToggle"
+    <VAccordion
+      v-model="customFormOpen"
+      type="single"
+      collapsible
+      variant="separated"
     >
-      <summary class="group flex items-center justify-between">
-        <div class="block text-sm font-medium text-gray-700">
-          {{
-            $t(
-              showCustomForm
-                ? "core.components.annotations_form.buttons.collapse"
-                : "core.components.annotations_form.buttons.expand"
-            )
-          }}
-        </div>
-        <div
-          class="-mr-1 inline-flex items-center justify-center rounded-full p-1 group-hover:bg-gray-100"
-          :class="{ 'bg-gray-100': showCustomForm }"
-        >
-          <IconArrowRight
-            :class="{ 'rotate-90 !text-gray-900': showCustomForm }"
-            class="text-gray-600 transition-all"
-          />
-        </div>
-      </summary>
-
-      <FormKit
-        v-if="annotations"
-        :id="customFormId"
-        type="form"
-        :preserve="true"
-        :form-class="`${avaliableAnnotationSettings.length ? 'py-4' : ''}`"
-        @submit-invalid="onCustomFormSubmitCheck"
-        @submit="customFormInvalid = false"
+      <VAccordionItem
+        value="custom"
+        header-as="div"
+        :title="
+          $t(
+            showCustomForm
+              ? 'core.components.annotations_form.buttons.collapse'
+              : 'core.components.annotations_form.buttons.expand'
+          )
+        "
       >
         <FormKit
-          v-model="customAnnotationsState"
-          type="repeater"
-          :label="$t('core.components.annotations_form.custom_fields.label')"
+          v-if="annotations"
+          :id="customFormId"
+          type="form"
+          :preserve="true"
+          :form-class="`${annotationSettings.length ? 'py-4' : ''}`"
+          @submit-invalid="onCustomFormSubmitCheck"
+          @submit="onCustomFormSubmit"
         >
           <FormKit
-            type="text"
-            label="Key"
-            name="key"
-            validation="required:trim|keyValidationRule"
-            :validation-rules="{ keyValidationRule }"
-            :validation-messages="{
-              keyValidationRule: $t(
-                'core.components.annotations_form.custom_fields.validation'
-              ),
-            }"
-          ></FormKit>
-          <FormKit type="text" label="Value" name="value" value=""></FormKit>
+            :id="customAnnotationsId"
+            v-model="customAnnotationsState"
+            type="array"
+            item-form-mode="accordion"
+            :label="$t('core.components.annotations_form.custom_fields.label')"
+            :item-labels="[{ type: 'text', label: '$value.key' }]"
+          >
+            <FormKit
+              type="text"
+              label="Key"
+              name="key"
+              validation="required:trim|keyValidationRule"
+              :validation-rules="{ keyValidationRule }"
+              :validation-messages="{
+                keyValidationRule: $t(
+                  'core.components.annotations_form.custom_fields.validation'
+                ),
+              }"
+            ></FormKit>
+            <FormKit type="text" label="Value" name="value" value=""></FormKit>
+          </FormKit>
         </FormKit>
-      </FormKit>
-    </details>
+      </VAccordionItem>
+    </VAccordion>
   </div>
 </template>
-
-<style scoped>
-details > summary {
-  list-style: none;
-}
-
-/** Hide the default marker **/
-details > summary::-webkit-details-marker {
-  display: none;
-}
-</style>

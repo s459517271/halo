@@ -2,12 +2,12 @@
   "openapi": "3.0.1",
   "info": {
     "title": "Halo",
-    "version": "2.21.0-SNAPSHOT"
+    "version": "2.28.0-SNAPSHOT"
   },
   "servers": [
     {
-      "url": "http://localhost:8091",
-      "description": "Generated server url"
+      "description": "Generated server url",
+      "url": "http://localhost:8091"
     }
   ],
   "security": [
@@ -72,6 +72,15 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -93,14 +102,23 @@
     },
     "/apis/api.content.halo.run/v1alpha1/categories/{name}": {
       "get": {
-        "description": "Gets category by name.",
+        "description": "Gets category by metadata.name.",
         "operationId": "queryCategoryByName",
         "parameters": [
           {
-            "description": "Category name",
+            "description": "Category metadata.name",
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -125,11 +143,11 @@
     },
     "/apis/api.content.halo.run/v1alpha1/categories/{name}/posts": {
       "get": {
-        "description": "Lists posts by category name.",
+        "description": "Lists posts by category metadata.name.",
         "operationId": "queryPostsByCategoryName",
         "parameters": [
           {
-            "description": "Category name",
+            "description": "Category metadata.name",
             "in": "path",
             "name": "name",
             "required": true,
@@ -186,6 +204,15 @@
               "items": {
                 "type": "string"
               }
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -261,6 +288,15 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -282,14 +318,23 @@
     },
     "/apis/api.content.halo.run/v1alpha1/posts/{name}": {
       "get": {
-        "description": "Gets a post by name.",
+        "description": "Gets a post by metadata.name.",
         "operationId": "queryPostByName",
         "parameters": [
           {
-            "description": "Post name",
+            "description": "Post metadata.name",
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -314,14 +359,31 @@
     },
     "/apis/api.content.halo.run/v1alpha1/posts/{name}/navigation": {
       "get": {
-        "description": "Gets a post navigation by name.",
+        "description": "Gets a post navigation by metadata.name.",
         "operationId": "queryPostNavigationByName",
         "parameters": [
           {
-            "description": "Post name",
+            "description": "Post metadata.name",
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Scope of navigation. Use \u0027category\u0027 to limit navigation to the post\u0027s primary category. Defaults to global scope.",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -399,6 +461,15 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -420,14 +491,23 @@
     },
     "/apis/api.content.halo.run/v1alpha1/singlepages/{name}": {
       "get": {
-        "description": "Gets single page by name",
+        "description": "Gets single page by metadata.name",
         "operationId": "querySinglePageByName",
         "parameters": [
           {
-            "description": "SinglePage name",
+            "description": "SinglePage metadata.name",
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -505,6 +585,15 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -526,14 +615,23 @@
     },
     "/apis/api.content.halo.run/v1alpha1/tags/{name}": {
       "get": {
-        "description": "Gets tag by name",
+        "description": "Gets tag by metadata.name",
         "operationId": "queryTagByName",
         "parameters": [
           {
-            "description": "Tag name",
+            "description": "Tag metadata.name",
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -558,11 +656,11 @@
     },
     "/apis/api.content.halo.run/v1alpha1/tags/{name}/posts": {
       "get": {
-        "description": "Lists posts by tag name",
+        "description": "Lists posts by tag metadata.name",
         "operationId": "queryPostsByTagName",
         "parameters": [
           {
-            "description": "Tag name",
+            "description": "Tag metadata.name",
             "in": "path",
             "name": "name",
             "required": true,
@@ -620,6 +718,15 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -627,7 +734,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListedPostVo"
+                  "$ref": "#/components/schemas/ListedPostVoList"
                 }
               }
             },
@@ -700,7 +807,7 @@
             }
           },
           {
-            "description": "The comment subject name.",
+            "description": "The comment subject metadata.name.",
             "in": "query",
             "name": "name",
             "required": true,
@@ -723,6 +830,15 @@
             "schema": {
               "type": "integer",
               "format": "int32"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -778,9 +894,19 @@
         "operationId": "GetComment",
         "parameters": [
           {
+            "description": "metadata.name of the comment to fetch.",
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -791,7 +917,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/CommentVoList"
+                  "$ref": "#/components/schemas/CommentVo"
                 }
               }
             },
@@ -809,6 +935,7 @@
         "operationId": "ListCommentReplies",
         "parameters": [
           {
+            "description": "metadata.name of the comment whose replies will be listed.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -833,6 +960,15 @@
               "type": "integer",
               "format": "int32"
             }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -856,6 +992,7 @@
         "operationId": "CreateReply_1",
         "parameters": [
           {
+            "description": "metadata.name of the comment to reply to.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -891,10 +1028,72 @@
         ]
       }
     },
+    "/apis/api.halo.run/v1alpha1/comments/{name}/reply/{replyName}": {
+      "get": {
+        "description": "Get a visible reply under a comment.",
+        "operationId": "GetCommentReply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "replyName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyVo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "description": "Comment or reply is unavailable."
+          }
+        },
+        "tags": [
+          "CommentV1alpha1Public"
+        ]
+      }
+    },
     "/apis/api.halo.run/v1alpha1/indices/-/search": {
       "post": {
         "description": "Search indices.",
         "operationId": "IndicesSearch",
+        "parameters": [
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "*/*": {
@@ -926,6 +1125,17 @@
       "get": {
         "description": "Gets primary menu.",
         "operationId": "queryPrimaryMenu",
+        "parameters": [
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "default": {
             "content": {
@@ -945,14 +1155,23 @@
     },
     "/apis/api.halo.run/v1alpha1/menus/{name}": {
       "get": {
-        "description": "Gets menu by name.",
+        "description": "Gets menu by metadata.name.",
         "operationId": "queryMenuByName",
         "parameters": [
           {
-            "description": "Menu name",
+            "description": "Menu metadata.name",
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -979,6 +1198,17 @@
       "get": {
         "description": "Gets site stats",
         "operationId": "queryStats",
+        "parameters": [
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "default": {
             "content": {
@@ -1093,6 +1323,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1114,14 +1353,23 @@
     },
     "/apis/api.plugin.halo.run/v1alpha1/plugins/{name}/available": {
       "get": {
-        "description": "Gets plugin available by name.",
+        "description": "Gets plugin available by metadata.name.",
         "operationId": "queryPluginAvailableByName",
         "parameters": [
           {
-            "description": "Plugin name",
+            "description": "Plugin metadata.name",
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -1159,16 +1407,48 @@
             }
           },
           {
-            "description": "The size of the thumbnail,available values are s,m,l,xl",
+            "description": "The size of the thumbnail",
             "in": "query",
             "name": "size",
             "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "S",
+                "M",
+                "L",
+                "XL"
+              ]
+            }
+          },
+          {
+            "description": "The width of the thumbnail, if \u0027size\u0027 is not provided, this parameter will be used to determine the size",
+            "in": "query",
+            "name": "width",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                "400",
+                "800",
+                "1200",
+                "1600"
+              ]
+            }
+          },
+          {
+            "description": "BCP 47 content language tag.",
+            "in": "query",
+            "name": "language",
+            "required": false,
             "schema": {
               "type": "string"
             }
           }
         ],
         "responses": {
+          "404": {
+            "description": "Thumbnail not found or the URI is not allowed to be redirected to"
+          },
           "default": {
             "content": {
               "*/*": {
@@ -1190,11 +1470,6 @@
   "components": {
     "schemas": {
       "AddOperation": {
-        "required": [
-          "op",
-          "path",
-          "value"
-        ],
         "type": "object",
         "properties": {
           "op": {
@@ -1204,91 +1479,111 @@
             ]
           },
           "path": {
-            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$",
             "type": "string",
             "description": "A JSON Pointer path pointing to the location to move/copy from.",
-            "example": "/a/b/c"
+            "example": "/a/b/c",
+            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$"
           },
           "value": {
             "description": "Value can be any JSON value"
           }
-        }
+        },
+        "required": [
+          "op",
+          "path",
+          "value"
+        ]
       },
       "CategorySpec": {
-        "required": [
-          "displayName",
-          "priority",
-          "slug"
-        ],
         "type": "object",
+        "description": "Desired category display, hierarchy, and rendering configuration.",
         "properties": {
           "children": {
             "type": "array",
+            "deprecated": true,
+            "description": "Legacy child Category metadata.name values. Category hierarchy is now sourced from Category.spec.parent.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "deprecated": true,
+              "description": "Legacy child Category metadata.name values. Category hierarchy is now sourced from Category.spec.parent."
             }
           },
           "cover": {
-            "type": "string"
+            "type": "string",
+            "description": "Cover image URL or attachment URI of the category."
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "description": "Human-readable description of the category."
           },
           "displayName": {
-            "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "description": "Display name of the category.",
+            "minLength": 1
           },
           "hideFromList": {
             "type": "boolean",
-            "description": "\u003cp\u003eWhether to hide the category from the category list.\u003c/p\u003e\n \u003cp\u003eWhen set to true, the category including its subcategories and related posts will\n not be displayed in the category list, but it can still be accessed by permalink.\u003c/p\u003e\n \u003cp\u003eLimitation: It only takes effect on the theme-side categorized list and it only\n allows to be set to true on the first level(root node) of categories.\u003c/p\u003e"
+            "description": "Hides this root category tree and its posts from theme-side lists. Permalinks remain accessible, and only\n root categories are expected to set this flag."
+          },
+          "parent": {
+            "type": "string",
+            "description": "Parent Category metadata.name. Root categories leave this unset."
           },
           "postTemplate": {
-            "maxLength": 255,
             "type": "string",
-            "description": "\u003cp\u003eUsed to specify the template for the posts associated with the category.\u003c/p\u003e\n \u003cp\u003eThe priority is not as high as that of the post.\u003c/p\u003e\n \u003cp\u003eIf the post also specifies a template, the post\u0027s template will prevail.\u003c/p\u003e"
+            "description": "Theme template used for posts in this category when the post does not specify its own spec.template.",
+            "maxLength": 255
           },
           "preventParentPostCascadeQuery": {
             "type": "boolean",
-            "description": "\u003cp\u003eif a category is queried for related posts, the default behavior is to\n query all posts under the category including its subcategories, but if this field is\n set to true, cascade query behavior will be terminated here.\u003c/p\u003e\n \u003cp\u003eFor example, if a category has subcategories A and B, and A has subcategories C and\n D and C marked this field as true, when querying posts under A category,all posts under A\n and B will be queried, but C and D will not be queried.\u003c/p\u003e"
+            "description": "Stops parent category post queries from cascading into this category tree. Direct post queries for this\n category are unaffected."
           },
           "priority": {
             "type": "integer",
             "format": "int32",
-            "default": 0
+            "default": 0,
+            "description": "Sorting priority. Higher values sort before lower values where priority ordering is applied."
           },
           "slug": {
-            "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "description": "URL slug used to build the category permalink.",
+            "minLength": 1
           },
           "template": {
-            "maxLength": 255,
-            "type": "string"
+            "type": "string",
+            "description": "Theme template used to render the category archive page.",
+            "maxLength": 255
           }
-        }
+        },
+        "required": [
+          "displayName",
+          "priority",
+          "slug"
+        ]
       },
       "CategoryStatus": {
         "type": "object",
+        "description": "Observed category state derived by content reconcilers.",
         "properties": {
           "permalink": {
-            "type": "string"
+            "type": "string",
+            "description": "Absolute permalink calculated from the category permalink policy."
           },
           "postCount": {
             "type": "integer",
-            "description": "包括当前和其下所有层级的文章数量 (depth\u003dmax).",
-            "format": "int32"
+            "format": "int32",
+            "description": "Total number of posts in this category and all descendant categories."
           },
           "visiblePostCount": {
             "type": "integer",
-            "description": "包括当前和其下所有层级的已发布且公开的文章数量 (depth\u003dmax).",
-            "format": "int32"
+            "format": "int32",
+            "description": "Total number of published and public posts in this category and all descendant categories."
           }
         }
       },
       "CategoryVo": {
-        "required": [
-          "metadata"
-        ],
         "type": "object",
+        "description": "A value object for {@link Category Category}.",
         "properties": {
           "metadata": {
             "$ref": "#/components/schemas/Metadata"
@@ -1304,20 +1599,11 @@
             "$ref": "#/components/schemas/CategoryStatus"
           }
         },
-        "description": "A value object for {@link Category Category}."
+        "required": [
+          "metadata"
+        ]
       },
       "CategoryVoList": {
-        "required": [
-          "first",
-          "hasNext",
-          "hasPrevious",
-          "items",
-          "last",
-          "page",
-          "size",
-          "total",
-          "totalPages"
-        ],
         "type": "object",
         "properties": {
           "first": {
@@ -1326,7 +1612,7 @@
           },
           "hasNext": {
             "type": "boolean",
-            "description": "Indicates whether current page has previous page."
+            "description": "Indicates whether current page has next page."
           },
           "hasPrevious": {
             "type": "boolean",
@@ -1345,34 +1631,40 @@
           },
           "page": {
             "type": "integer",
-            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination."
           },
           "size": {
             "type": "integer",
-            "description": "Size of each page. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Size of each page. If not set or equal to 0, it means no pagination."
           },
           "total": {
             "type": "integer",
-            "description": "Total elements.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Total elements."
           },
           "totalPages": {
             "type": "integer",
-            "description": "Indicates total pages.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Indicates total pages."
           }
-        }
+        },
+        "required": [
+          "first",
+          "hasNext",
+          "hasPrevious",
+          "items",
+          "last",
+          "page",
+          "size",
+          "total",
+          "totalPages"
+        ]
       },
       "Comment": {
-        "required": [
-          "apiVersion",
-          "kind",
-          "metadata",
-          "spec"
-        ],
         "type": "object",
+        "description": "Comment extension for a post, single page, or another commentable subject.",
         "properties": {
           "apiVersion": {
             "type": "string"
@@ -1389,90 +1681,177 @@
           "status": {
             "$ref": "#/components/schemas/CommentStatus"
           }
-        }
+        },
+        "required": [
+          "apiVersion",
+          "kind",
+          "metadata",
+          "spec"
+        ]
       },
       "CommentEmailOwner": {
         "type": "object",
+        "description": "Guest/email owner information used when a comment is not owned by a Halo user.",
         "properties": {
           "avatar": {
             "type": "string",
-            "description": "avatar for comment owner"
+            "description": "Avatar URL of the guest commenter."
           },
           "displayName": {
             "type": "string",
-            "description": "display name for comment owner"
+            "description": "Display name of the guest commenter."
           },
           "email": {
             "type": "string",
-            "description": "email for comment owner"
+            "description": "Email address of the guest commenter. It is used as the owner name when present."
           },
           "website": {
             "type": "string",
-            "description": "website for comment owner"
+            "description": "Website URL of the guest commenter."
           }
         },
-        "description": "\u003cp\u003eThe creator info of the comment.\u003c/p\u003e\n This {@link CommentEmailOwner CommentEmailOwner} is only applicable to the user who is allowed to comment\n without logging in."
+        "required": [
+          "displayName"
+        ]
       },
       "CommentOwner": {
-        "required": [
-          "kind",
-          "name"
-        ],
         "type": "object",
+        "description": "Identity of a comment or reply owner.",
         "properties": {
           "annotations": {
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "description": "Additional owner metadata, such as avatar, website, or email hash."
           },
           "displayName": {
-            "type": "string"
+            "type": "string",
+            "description": "Display name shown for the owner."
           },
           "kind": {
-            "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "description": "Owner identity kind. Built-in values are User and Email.",
+            "minLength": 1
           },
           "name": {
-            "maxLength": 64,
-            "type": "string"
+            "type": "string",
+            "description": "Owner identifier. For User owners, this is the User metadata.name; for Email owners, an email address.",
+            "maxLength": 64
           }
-        }
+        },
+        "required": [
+          "kind",
+          "name"
+        ]
       },
       "CommentRequest": {
-        "required": [
-          "content",
-          "raw",
-          "subjectRef"
-        ],
         "type": "object",
+        "description": "Comment creation payload for console comment APIs.",
         "properties": {
           "allowNotification": {
             "type": "boolean",
-            "default": false
+            "default": true,
+            "description": "Whether to notify the owner of future replies. Only an explicit false disables notifications."
           },
           "content": {
-            "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "description": "Rendered HTML content for the comment. Unsafe HTML is rejected.",
+            "minLength": 1
           },
           "hidden": {
             "type": "boolean",
-            "default": false
+            "default": false,
+            "description": "Whether the comment should be hidden from normal display."
           },
           "owner": {
             "$ref": "#/components/schemas/CommentEmailOwner"
           },
           "raw": {
-            "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "description": "Original comment text submitted by the editor.",
+            "minLength": 1
           },
           "subjectRef": {
             "$ref": "#/components/schemas/Ref"
           }
         },
-        "description": "Request parameter object for {@link Comment Comment}."
+        "required": [
+          "content",
+          "raw",
+          "subjectRef"
+        ]
       },
       "CommentSpec": {
+        "type": "object",
+        "description": "Desired state of a top-level comment.",
+        "properties": {
+          "allowNotification": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether notification subscriptions should be created for this comment or reply."
+          },
+          "approved": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the comment has passed moderation and may be visible."
+          },
+          "approvedTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time when the comment was approved."
+          },
+          "content": {
+            "type": "string",
+            "description": "Rendered HTML content displayed to REST and theme consumers.",
+            "minLength": 1
+          },
+          "creationTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation time supplied by the caller. If absent, metadata.creationTimestamp is used."
+          },
+          "hidden": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the comment should be hidden from public REST and theme output."
+          },
+          "ipAddress": {
+            "type": "string",
+            "description": "IP address recorded when the comment was submitted."
+          },
+          "lastReadTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Latest time the comment owner has read replies for this comment."
+          },
+          "owner": {
+            "$ref": "#/components/schemas/CommentOwner"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0,
+            "description": "Sorting priority. Higher values sort before lower values where priority ordering is applied."
+          },
+          "raw": {
+            "type": "string",
+            "description": "Raw comment body submitted by the owner before HTML sanitization and rendering.",
+            "minLength": 1
+          },
+          "subjectRef": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "top": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the comment is pinned above normal comment ordering."
+          },
+          "userAgent": {
+            "type": "string",
+            "description": "Browser user agent recorded when the comment was submitted."
+          }
+        },
         "required": [
           "allowNotification",
           "approved",
@@ -1483,117 +1862,71 @@
           "raw",
           "subjectRef",
           "top"
-        ],
-        "type": "object",
-        "properties": {
-          "allowNotification": {
-            "type": "boolean",
-            "default": true
-          },
-          "approved": {
-            "type": "boolean",
-            "default": false
-          },
-          "approvedTime": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "content": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "creationTime": {
-            "type": "string",
-            "description": "The user-defined creation time default is \u003ccode\u003emetadata.creationTimestamp\u003c/code\u003e.",
-            "format": "date-time"
-          },
-          "hidden": {
-            "type": "boolean",
-            "default": false
-          },
-          "ipAddress": {
-            "type": "string"
-          },
-          "lastReadTime": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "owner": {
-            "$ref": "#/components/schemas/CommentOwner"
-          },
-          "priority": {
-            "type": "integer",
-            "format": "int32",
-            "default": 0
-          },
-          "raw": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "subjectRef": {
-            "$ref": "#/components/schemas/Ref"
-          },
-          "top": {
-            "type": "boolean",
-            "default": false
-          },
-          "userAgent": {
-            "type": "string"
-          }
-        }
+        ]
       },
       "CommentStatsVo": {
         "type": "object",
+        "description": "comment stats value object.",
         "properties": {
           "upvote": {
             "type": "integer",
             "format": "int32"
           }
-        },
-        "description": "comment stats value object."
+        }
       },
       "CommentStatus": {
         "type": "object",
+        "description": "Observed state of a top-level comment.",
         "properties": {
           "hasNewReply": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether unreadReplyCount is greater than zero."
           },
           "lastReplyTime": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Creation time of the latest reply under this comment."
           },
           "observedVersion": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Metadata version observed by the last successful reconciliation."
+          },
+          "pendingReplyCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Total number of not yet approved replies under this comment."
           },
           "replyCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Total number of replies under this comment."
           },
           "unreadReplyCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Number of replies created after the comment owner\u0027s last read time."
           },
           "visibleReplyCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Total number of approved and non-hidden replies under this comment."
           }
         }
       },
       "CommentVo": {
-        "required": [
-          "metadata",
-          "owner",
-          "spec",
-          "stats"
-        ],
         "type": "object",
+        "description": "A value object for {@link Comment Comment}.",
         "properties": {
           "metadata": {
             "$ref": "#/components/schemas/Metadata"
           },
           "owner": {
             "$ref": "#/components/schemas/OwnerInfo"
+          },
+          "permalink": {
+            "type": "string",
+            "description": "Frontend permalink to this comment, when its subject URL is available."
           },
           "spec": {
             "$ref": "#/components/schemas/CommentSpec"
@@ -1605,81 +1938,26 @@
             "$ref": "#/components/schemas/CommentStatus"
           }
         },
-        "description": "A chunk of items."
-      },
-      "CommentVoList": {
-        "required": [
-          "first",
-          "hasNext",
-          "hasPrevious",
-          "items",
-          "last",
-          "page",
-          "size",
-          "total",
-          "totalPages"
-        ],
-        "type": "object",
-        "properties": {
-          "first": {
-            "type": "boolean",
-            "description": "Indicates whether current page is the first page."
-          },
-          "hasNext": {
-            "type": "boolean",
-            "description": "Indicates whether current page has previous page."
-          },
-          "hasPrevious": {
-            "type": "boolean",
-            "description": "Indicates whether current page has previous page."
-          },
-          "items": {
-            "type": "array",
-            "description": "A chunk of items.",
-            "items": {
-              "$ref": "#/components/schemas/CommentVo"
-            }
-          },
-          "last": {
-            "type": "boolean",
-            "description": "Indicates whether current page is the last page."
-          },
-          "page": {
-            "type": "integer",
-            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
-          },
-          "size": {
-            "type": "integer",
-            "description": "Size of each page. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Total elements.",
-            "format": "int64"
-          },
-          "totalPages": {
-            "type": "integer",
-            "description": "Indicates total pages.",
-            "format": "int64"
-          }
-        }
-      },
-      "CommentWithReplyVo": {
         "required": [
           "metadata",
           "owner",
           "spec",
           "stats"
-        ],
+        ]
+      },
+      "CommentWithReplyVo": {
         "type": "object",
+        "description": "A chunk of items.",
         "properties": {
           "metadata": {
             "$ref": "#/components/schemas/Metadata"
           },
           "owner": {
             "$ref": "#/components/schemas/OwnerInfo"
+          },
+          "permalink": {
+            "type": "string",
+            "description": "Frontend permalink to this comment, when its subject URL is available."
           },
           "replies": {
             "$ref": "#/components/schemas/ListResultReplyVo"
@@ -1694,20 +1972,14 @@
             "$ref": "#/components/schemas/CommentStatus"
           }
         },
-        "description": "A chunk of items."
+        "required": [
+          "metadata",
+          "owner",
+          "spec",
+          "stats"
+        ]
       },
       "CommentWithReplyVoList": {
-        "required": [
-          "first",
-          "hasNext",
-          "hasPrevious",
-          "items",
-          "last",
-          "page",
-          "size",
-          "total",
-          "totalPages"
-        ],
         "type": "object",
         "properties": {
           "first": {
@@ -1716,7 +1988,7 @@
           },
           "hasNext": {
             "type": "boolean",
-            "description": "Indicates whether current page has previous page."
+            "description": "Indicates whether current page has next page."
           },
           "hasPrevious": {
             "type": "boolean",
@@ -1735,49 +2007,56 @@
           },
           "page": {
             "type": "integer",
-            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination."
           },
           "size": {
             "type": "integer",
-            "description": "Size of each page. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Size of each page. If not set or equal to 0, it means no pagination."
           },
           "total": {
             "type": "integer",
-            "description": "Total elements.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Total elements."
           },
           "totalPages": {
             "type": "integer",
-            "description": "Indicates total pages.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Indicates total pages."
           }
-        }
+        },
+        "required": [
+          "first",
+          "hasNext",
+          "hasPrevious",
+          "items",
+          "last",
+          "page",
+          "size",
+          "total",
+          "totalPages"
+        ]
       },
       "Condition": {
-        "required": [
-          "lastTransitionTime",
-          "status",
-          "type"
-        ],
         "type": "object",
+        "description": "EqualsAndHashCode 排除了lastTransitionTime否则失败时，lastTransitionTime 会被更新 导致 equals 为 false，一直被加入队列.",
         "properties": {
           "lastTransitionTime": {
             "type": "string",
-            "description": "Last time the condition transitioned from one status to another.",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Last time the condition transitioned from one status to another."
           },
           "message": {
-            "maxLength": 32768,
             "type": "string",
-            "description": "Human-readable message indicating details about last transition.\n This may be an empty string."
+            "description": "Human-readable message indicating details about last transition. This may be an empty string.",
+            "maxLength": 32768
           },
           "reason": {
-            "maxLength": 1024,
-            "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$",
             "type": "string",
-            "description": "Unique, one-word, CamelCase reason for the condition\u0027s last transition."
+            "description": "Unique, one-word, CamelCase reason for the condition\u0027s last transition.",
+            "maxLength": 1024,
+            "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$"
           },
           "status": {
             "type": "string",
@@ -1789,16 +2068,21 @@
             ]
           },
           "type": {
-            "maxLength": 316,
-            "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$",
             "type": "string",
-            "description": "type of condition in CamelCase or in foo.example.com/CamelCase.\n example: Ready, Initialized.\n maxLength: 316."
+            "description": "type of condition in CamelCase or in foo.example.com/CamelCase. example: Ready, Initialized. maxLength: 316.",
+            "maxLength": 316,
+            "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$"
           }
         },
-        "description": "EqualsAndHashCode 排除了lastTransitionTime否则失败时，lastTransitionTime 会被更新\n 导致 equals 为 false，一直被加入队列."
+        "required": [
+          "lastTransitionTime",
+          "status",
+          "type"
+        ]
       },
       "ContentVo": {
         "type": "object",
+        "description": "A value object for Content from {@link Snapshot Snapshot}.",
         "properties": {
           "content": {
             "type": "string"
@@ -1806,14 +2090,11 @@
           "raw": {
             "type": "string"
           }
-        },
-        "description": "A value object for Content from {@link Snapshot Snapshot}."
+        }
       },
       "ContributorVo": {
-        "required": [
-          "metadata"
-        ],
         "type": "object",
+        "description": "A value object for {@link run.halo.app.core.extension.User run.halo.app.core.extension.User}.",
         "properties": {
           "avatar": {
             "type": "string"
@@ -1834,21 +2115,18 @@
             "type": "string"
           }
         },
-        "description": "A value object for {@link run.halo.app.core.extension.User run.halo.app.core.extension.User}."
+        "required": [
+          "metadata"
+        ]
       },
       "CopyOperation": {
-        "required": [
-          "op",
-          "from",
-          "path"
-        ],
         "type": "object",
         "properties": {
           "from": {
-            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$",
             "type": "string",
             "description": "A JSON Pointer path pointing to the location to move/copy from.",
-            "example": "/a/b/c"
+            "example": "/a/b/c",
+            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$"
           },
           "op": {
             "type": "string",
@@ -1857,65 +2135,77 @@
             ]
           },
           "path": {
-            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$",
             "type": "string",
             "description": "A JSON Pointer path pointing to the location to move/copy from.",
-            "example": "/a/b/c"
+            "example": "/a/b/c",
+            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$"
           }
-        }
+        },
+        "required": [
+          "from",
+          "op",
+          "path"
+        ]
       },
       "CounterRequest": {
         "type": "object",
+        "description": "Payload for counting a visit to an extension resource.",
         "properties": {
           "group": {
-            "type": "string"
+            "type": "string",
+            "description": "API group of the extension resource"
           },
           "hostname": {
-            "type": "string"
+            "type": "string",
+            "description": "visitor host name"
           },
           "language": {
-            "type": "string"
+            "type": "string",
+            "description": "visitor browser language"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "extension resource \u003ccode\u003emetadata.name\u003c/code\u003e"
           },
           "plural": {
-            "type": "string"
+            "type": "string",
+            "description": "plural name of the extension resource"
           },
           "referrer": {
-            "type": "string"
+            "type": "string",
+            "description": "referrer URL of the visit"
           },
           "screen": {
-            "type": "string"
+            "type": "string",
+            "description": "visitor screen size or display descriptor"
           }
-        }
+        },
+        "required": [
+          "name",
+          "plural"
+        ]
       },
       "Excerpt": {
-        "required": [
-          "autoGenerate"
-        ],
         "type": "object",
+        "description": "Excerpt generation configuration for a post or single page.",
         "properties": {
           "autoGenerate": {
             "type": "boolean",
-            "default": true
+            "default": true,
+            "description": "Whether Halo should generate the excerpt from the released content automatically."
           },
           "raw": {
-            "type": "string"
+            "type": "string",
+            "description": "Manual excerpt text used when autoGenerate is false."
           }
-        }
+        },
+        "required": [
+          "autoGenerate"
+        ]
       },
       "HaloDocument": {
-        "required": [
-          "content",
-          "id",
-          "metadataName",
-          "ownerName",
-          "permalink",
-          "title",
-          "type"
-        ],
         "type": "object",
+        "description": "Document for search.",
         "properties": {
           "annotations": {
             "type": "object",
@@ -1932,14 +2222,14 @@
             }
           },
           "content": {
-            "minLength": 1,
             "type": "string",
-            "description": "Document content. Safety content, without HTML tag."
+            "description": "Document content. Safety content, without HTML tag.",
+            "minLength": 1
           },
           "creationTimestamp": {
             "type": "string",
-            "description": "Document creation timestamp.",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Document creation timestamp."
           },
           "description": {
             "type": "string",
@@ -1950,24 +2240,28 @@
             "description": "Whether the document is exposed to the public."
           },
           "id": {
-            "minLength": 1,
             "type": "string",
-            "description": "Document ID. It should be unique globally."
+            "description": "Document ID. It should be unique globally.",
+            "minLength": 1
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 content language tag of a localized search variant, or null for an original document."
           },
           "metadataName": {
-            "minLength": 1,
             "type": "string",
-            "description": "Metadata name of the corresponding extension."
+            "description": "Stable metadata name of the corresponding Extension, or the owner-defined stable identifier for a non-Extension\n source. This value is never a translated title or URL.",
+            "minLength": 1
           },
           "ownerName": {
-            "minLength": 1,
             "type": "string",
-            "description": "Document owner metadata name."
+            "description": "Document owner metadata name.",
+            "minLength": 1
           },
           "permalink": {
-            "minLength": 1,
             "type": "string",
-            "description": "Document permalink."
+            "description": "Document permalink.",
+            "minLength": 1
           },
           "published": {
             "type": "boolean",
@@ -1977,6 +2271,10 @@
             "type": "boolean",
             "description": "Whether the document is recycled."
           },
+          "sourceId": {
+            "type": "string",
+            "description": "Index ID of the original document for a localized variant, or null for an original document."
+          },
           "tags": {
             "type": "array",
             "description": "Document tags. The item in the list is the tag metadata name.",
@@ -1985,26 +2283,32 @@
             }
           },
           "title": {
-            "minLength": 1,
             "type": "string",
-            "description": "Document title."
+            "description": "Document title.",
+            "minLength": 1
           },
           "type": {
-            "minLength": 1,
             "type": "string",
-            "description": "Document type. e.g.: post.content.halo.run, singlepage.content.halo.run, moment.moment\n .halo.run, doc.doc.halo.run."
+            "description": "Document type. e.g.: post.content.halo.run, singlepage.content.halo.run, moment.moment.halo.run,\n doc.doc.halo.run.",
+            "minLength": 1
           },
           "updateTimestamp": {
             "type": "string",
-            "description": "Document update timestamp.",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Document update timestamp."
           }
         },
-        "description": "Document for search."
+        "required": [
+          "content",
+          "id",
+          "metadataName",
+          "ownerName",
+          "permalink",
+          "title",
+          "type"
+        ]
       },
       "JsonPatch": {
-        "minItems": 1,
-        "uniqueItems": true,
         "type": "array",
         "description": "JSON schema for JSONPatch operations",
         "items": {
@@ -2028,20 +2332,11 @@
               "$ref": "#/components/schemas/CopyOperation"
             }
           ]
-        }
+        },
+        "minItems": 1,
+        "uniqueItems": true
       },
       "ListResultReplyVo": {
-        "required": [
-          "first",
-          "hasNext",
-          "hasPrevious",
-          "items",
-          "last",
-          "page",
-          "size",
-          "total",
-          "totalPages"
-        ],
         "type": "object",
         "properties": {
           "first": {
@@ -2050,7 +2345,7 @@
           },
           "hasNext": {
             "type": "boolean",
-            "description": "Indicates whether current page has previous page."
+            "description": "Indicates whether current page has next page."
           },
           "hasPrevious": {
             "type": "boolean",
@@ -2069,31 +2364,40 @@
           },
           "page": {
             "type": "integer",
-            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination."
           },
           "size": {
             "type": "integer",
-            "description": "Size of each page. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Size of each page. If not set or equal to 0, it means no pagination."
           },
           "total": {
             "type": "integer",
-            "description": "Total elements.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Total elements."
           },
           "totalPages": {
             "type": "integer",
-            "description": "Indicates total pages.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Indicates total pages."
           }
-        }
+        },
+        "required": [
+          "first",
+          "hasNext",
+          "hasPrevious",
+          "items",
+          "last",
+          "page",
+          "size",
+          "total",
+          "totalPages"
+        ]
       },
       "ListedPostVo": {
-        "required": [
-          "metadata"
-        ],
         "type": "object",
+        "description": "A value object for a post.",
         "properties": {
           "categories": {
             "type": "array",
@@ -2129,20 +2433,11 @@
             }
           }
         },
-        "description": "A value object for {@link Post Post}."
+        "required": [
+          "metadata"
+        ]
       },
       "ListedPostVoList": {
-        "required": [
-          "first",
-          "hasNext",
-          "hasPrevious",
-          "items",
-          "last",
-          "page",
-          "size",
-          "total",
-          "totalPages"
-        ],
         "type": "object",
         "properties": {
           "first": {
@@ -2151,7 +2446,7 @@
           },
           "hasNext": {
             "type": "boolean",
-            "description": "Indicates whether current page has previous page."
+            "description": "Indicates whether current page has next page."
           },
           "hasPrevious": {
             "type": "boolean",
@@ -2170,31 +2465,40 @@
           },
           "page": {
             "type": "integer",
-            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination."
           },
           "size": {
             "type": "integer",
-            "description": "Size of each page. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Size of each page. If not set or equal to 0, it means no pagination."
           },
           "total": {
             "type": "integer",
-            "description": "Total elements.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Total elements."
           },
           "totalPages": {
             "type": "integer",
-            "description": "Indicates total pages.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Indicates total pages."
           }
-        }
+        },
+        "required": [
+          "first",
+          "hasNext",
+          "hasPrevious",
+          "items",
+          "last",
+          "page",
+          "size",
+          "total",
+          "totalPages"
+        ]
       },
       "ListedSinglePageVo": {
-        "required": [
-          "metadata"
-        ],
         "type": "object",
+        "description": "A chunk of items.",
         "properties": {
           "contributors": {
             "type": "array",
@@ -2218,20 +2522,11 @@
             "$ref": "#/components/schemas/SinglePageStatus"
           }
         },
-        "description": "A chunk of items."
+        "required": [
+          "metadata"
+        ]
       },
       "ListedSinglePageVoList": {
-        "required": [
-          "first",
-          "hasNext",
-          "hasPrevious",
-          "items",
-          "last",
-          "page",
-          "size",
-          "total",
-          "totalPages"
-        ],
         "type": "object",
         "properties": {
           "first": {
@@ -2240,7 +2535,7 @@
           },
           "hasNext": {
             "type": "boolean",
-            "description": "Indicates whether current page has previous page."
+            "description": "Indicates whether current page has next page."
           },
           "hasPrevious": {
             "type": "boolean",
@@ -2259,54 +2554,85 @@
           },
           "page": {
             "type": "integer",
-            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination."
           },
           "size": {
             "type": "integer",
-            "description": "Size of each page. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Size of each page. If not set or equal to 0, it means no pagination."
           },
           "total": {
             "type": "integer",
-            "description": "Total elements.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Total elements."
           },
           "totalPages": {
             "type": "integer",
-            "description": "Indicates total pages.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Indicates total pages."
           }
-        }
+        },
+        "required": [
+          "first",
+          "hasNext",
+          "hasPrevious",
+          "items",
+          "last",
+          "page",
+          "size",
+          "total",
+          "totalPages"
+        ]
       },
       "MenuItemSpec": {
         "type": "object",
+        "description": "Desired menu item configuration.",
         "properties": {
           "children": {
-            "uniqueItems": true,
             "type": "array",
-            "description": "Children of this menu item",
+            "deprecated": true,
+            "description": "Legacy child MenuItem names. Menu hierarchy is now sourced from MenuItem.spec.menuName and MenuItem.spec.parent.",
             "items": {
               "type": "string",
-              "description": "The name of menu item child"
-            }
+              "deprecated": true,
+              "description": "Legacy child MenuItem names. Menu hierarchy is now sourced from MenuItem.spec.menuName and MenuItem.spec.parent."
+            },
+            "uniqueItems": true
           },
           "displayName": {
             "type": "string",
-            "description": "The display name of menu item."
+            "description": "Display name shown for the menu item."
           },
           "href": {
             "type": "string",
-            "description": "The href of this menu item."
+            "description": "Direct URL used by the menu item."
+          },
+          "menuName": {
+            "type": "string",
+            "description": "Owning Menu metadata.name. Optional for compatibility with legacy raw payloads."
+          },
+          "parent": {
+            "type": "string",
+            "description": "Parent MenuItem metadata.name in the same menu. Root items leave this unset."
           },
           "priority": {
             "type": "integer",
-            "description": "The priority is for ordering.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Sorting priority. Higher values sort before lower values where priority ordering is applied."
+          },
+          "routeRef": {
+            "type": "string",
+            "description": "Built-in theme route resolved into status.href.",
+            "enum": [
+              "archives",
+              "categories",
+              "tags"
+            ]
           },
           "target": {
             "type": "string",
-            "description": "The \u003ca\u003e target attribute of this menu item.",
+            "description": "HTML anchor target used by the menu item.",
             "enum": [
               "_blank",
               "_self",
@@ -2321,23 +2647,28 @@
       },
       "MenuItemStatus": {
         "type": "object",
+        "description": "Resolved menu item values used for rendering.",
         "properties": {
           "displayName": {
             "type": "string",
-            "description": "Calculated Display name of menu item."
+            "description": "Calculated display name after resolving targetRef, falling back to spec.displayName."
           },
           "href": {
             "type": "string",
-            "description": "Calculated href of manu item."
+            "description": "Calculated href after resolving targetRef, falling back to spec.href."
           }
         }
       },
       "MenuItemVo": {
-        "required": [
-          "metadata"
-        ],
         "type": "object",
+        "description": "A value object for {@link MenuItem MenuItem}.",
         "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MenuItemVo"
+            }
+          },
           "displayName": {
             "type": "string",
             "description": "Gets menu item\u0027s display name."
@@ -2355,34 +2686,37 @@
             "$ref": "#/components/schemas/MenuItemStatus"
           }
         },
-        "description": "A value object for {@link MenuItem MenuItem}."
+        "required": [
+          "metadata"
+        ]
       },
       "MenuSpec": {
-        "required": [
-          "displayName"
-        ],
         "type": "object",
+        "description": "Desired menu configuration.",
         "properties": {
           "displayName": {
             "type": "string",
-            "description": "The display name of the menu."
+            "description": "Display name shown for the menu."
           },
           "menuItems": {
-            "uniqueItems": true,
             "type": "array",
-            "description": "Menu items of this menu.",
+            "deprecated": true,
+            "description": "Legacy ordered root MenuItem names. Menu hierarchy is now sourced from MenuItem.spec.menuName and MenuItem.spec.parent.",
             "items": {
               "type": "string",
-              "description": "Name of menu item."
-            }
+              "deprecated": true,
+              "description": "Legacy ordered root MenuItem names. Menu hierarchy is now sourced from MenuItem.spec.menuName and MenuItem.spec.parent."
+            },
+            "uniqueItems": true
           }
-        }
+        },
+        "required": [
+          "displayName"
+        ]
       },
       "MenuVo": {
-        "required": [
-          "metadata"
-        ],
         "type": "object",
+        "description": "A value object for {@link Menu Menu}.",
         "properties": {
           "menuItems": {
             "type": "array",
@@ -2397,13 +2731,13 @@
             "$ref": "#/components/schemas/MenuSpec"
           }
         },
-        "description": "A value object for {@link Menu Menu}."
+        "required": [
+          "metadata"
+        ]
       },
       "Metadata": {
-        "required": [
-          "name"
-        ],
         "type": "object",
+        "description": "Metadata of Extension.",
         "properties": {
           "annotations": {
             "type": "object",
@@ -2414,24 +2748,24 @@
           },
           "creationTimestamp": {
             "type": "string",
-            "description": "Creation timestamp of the Extension.",
             "format": "date-time",
+            "description": "Creation timestamp of the Extension.",
             "nullable": true
           },
           "deletionTimestamp": {
             "type": "string",
-            "description": "Deletion timestamp of the Extension.",
             "format": "date-time",
+            "description": "Deletion timestamp of the Extension.",
             "nullable": true
           },
           "finalizers": {
-            "uniqueItems": true,
             "type": "array",
-            "nullable": true,
             "items": {
               "type": "string",
               "nullable": true
-            }
+            },
+            "nullable": true,
+            "uniqueItems": true
           },
           "generateName": {
             "type": "string",
@@ -2450,26 +2784,23 @@
           },
           "version": {
             "type": "integer",
-            "description": "Current version of the Extension. It will be bumped up every update.",
             "format": "int64",
+            "description": "Current version of the Extension. It will be bumped up every update.",
             "nullable": true
           }
         },
-        "description": "Metadata of Extension."
+        "required": [
+          "name"
+        ]
       },
       "MoveOperation": {
-        "required": [
-          "op",
-          "from",
-          "path"
-        ],
         "type": "object",
         "properties": {
           "from": {
-            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$",
             "type": "string",
             "description": "A JSON Pointer path pointing to the location to move/copy from.",
-            "example": "/a/b/c"
+            "example": "/a/b/c",
+            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$"
           },
           "op": {
             "type": "string",
@@ -2478,50 +2809,162 @@
             ]
           },
           "path": {
-            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$",
             "type": "string",
             "description": "A JSON Pointer path pointing to the location to move/copy from.",
-            "example": "/a/b/c"
+            "example": "/a/b/c",
+            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$"
           }
-        }
+        },
+        "required": [
+          "from",
+          "op",
+          "path"
+        ]
       },
       "NavigationPostVo": {
         "type": "object",
+        "description": "Post navigation vo to hold previous and next item.",
         "properties": {
-          "current": {
-            "$ref": "#/components/schemas/PostVo"
-          },
           "next": {
-            "$ref": "#/components/schemas/PostVo"
+            "$ref": "#/components/schemas/ListedPostVo"
           },
           "previous": {
-            "$ref": "#/components/schemas/PostVo"
+            "$ref": "#/components/schemas/ListedPostVo"
           }
-        },
-        "description": "Post navigation vo to hold previous and next item."
+        }
       },
       "OwnerInfo": {
         "type": "object",
+        "description": "Resolved owner summary for a comment or reply.",
         "properties": {
           "avatar": {
-            "type": "string"
+            "type": "string",
+            "description": "Owner avatar URL."
           },
           "displayName": {
-            "type": "string"
+            "type": "string",
+            "description": "Owner display name."
           },
           "email": {
-            "type": "string"
+            "type": "string",
+            "description": "Owner email address when available."
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "description": "Owner kind, such as User or email."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Owner name. For Halo users, this is the user metadata name."
           }
-        },
-        "description": "Comment owner info."
+        }
       },
       "PostSpec": {
+        "type": "object",
+        "description": "Desired post content, publication, taxonomy, and rendering configuration.",
+        "properties": {
+          "allowComment": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether new comments are allowed for this post."
+          },
+          "baseSnapshot": {
+            "type": "string",
+            "description": "Base Snapshot metadata.name used to reconstruct raw and rendered content from patches."
+          },
+          "categories": {
+            "type": "array",
+            "description": "Category metadata.name values associated with the post.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cover": {
+            "type": "string",
+            "description": "Cover image URL or attachment URI of the post."
+          },
+          "deleted": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the post is logically deleted and should be treated as recycled."
+          },
+          "excerpt": {
+            "$ref": "#/components/schemas/Excerpt"
+          },
+          "headSnapshot": {
+            "type": "string",
+            "description": "Snapshot metadata.name containing the latest editable draft content."
+          },
+          "htmlMetas": {
+            "type": "array",
+            "description": "HTML meta tag attribute maps injected into the rendered post page head.",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "owner": {
+            "type": "string",
+            "description": "User metadata.name of the post owner."
+          },
+          "pinned": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the post should be pinned ahead of normal post ordering."
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0,
+            "description": "Sorting priority. Higher values sort before lower values where priority ordering is applied."
+          },
+          "publish": {
+            "type": "boolean",
+            "default": false,
+            "description": "Desired publish state. False keeps the post as a draft or moves it back to draft."
+          },
+          "publishTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time when the post was published or is scheduled to be published."
+          },
+          "releaseSnapshot": {
+            "type": "string",
+            "description": "Snapshot metadata.name selected as the published content version."
+          },
+          "slug": {
+            "type": "string",
+            "description": "URL slug used to build the post permalink.",
+            "minLength": 1
+          },
+          "tags": {
+            "type": "array",
+            "description": "Tag metadata.name values associated with the post.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "template": {
+            "type": "string",
+            "description": "Theme template used to render this post."
+          },
+          "title": {
+            "type": "string",
+            "description": "Display title of the post.",
+            "minLength": 1
+          },
+          "visible": {
+            "type": "string",
+            "description": "Visibility used by theme-side and public REST queries; anonymous clients only receive PUBLIC posts.",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL",
+              "PRIVATE"
+            ]
+          }
+        },
         "required": [
           "allowComment",
           "deleted",
@@ -2532,151 +2975,71 @@
           "slug",
           "title",
           "visible"
-        ],
-        "type": "object",
-        "properties": {
-          "allowComment": {
-            "type": "boolean",
-            "default": true
-          },
-          "baseSnapshot": {
-            "type": "string"
-          },
-          "categories": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "cover": {
-            "type": "string"
-          },
-          "deleted": {
-            "type": "boolean",
-            "default": false
-          },
-          "excerpt": {
-            "$ref": "#/components/schemas/Excerpt"
-          },
-          "headSnapshot": {
-            "type": "string"
-          },
-          "htmlMetas": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
-            }
-          },
-          "owner": {
-            "type": "string"
-          },
-          "pinned": {
-            "type": "boolean",
-            "default": false
-          },
-          "priority": {
-            "type": "integer",
-            "format": "int32",
-            "default": 0
-          },
-          "publish": {
-            "type": "boolean",
-            "default": false
-          },
-          "publishTime": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "releaseSnapshot": {
-            "type": "string",
-            "description": "文章引用到的已发布的内容，用于主题端显示."
-          },
-          "slug": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "template": {
-            "type": "string"
-          },
-          "title": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "visible": {
-            "type": "string",
-            "enum": [
-              "PUBLIC",
-              "INTERNAL",
-              "PRIVATE"
-            ],
-            "default": "PUBLIC"
-          }
-        }
+        ]
       },
       "PostStatus": {
         "type": "object",
+        "description": "Observed post state derived by content reconcilers.",
         "properties": {
           "commentsCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Total number of comments associated with the content item."
           },
           "conditions": {
             "type": "array",
+            "description": "Reconciliation conditions reported by controllers for this content item.",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
             "properties": {
               "empty": {
                 "type": "boolean"
               }
-            },
-            "items": {
-              "$ref": "#/components/schemas/Condition"
             }
           },
           "contributors": {
             "type": "array",
+            "description": "User metadata.name values that contributed to the content snapshots.",
             "items": {
               "type": "string"
             }
           },
           "excerpt": {
-            "type": "string"
+            "type": "string",
+            "description": "Excerpt text resolved from the content excerpt configuration."
           },
           "hideFromList": {
             "type": "boolean",
-            "description": "see {@link Category.CategorySpec#isHideFromList Category.CategorySpec#isHideFromList()}."
+            "description": "Whether any associated category hides this content item from theme-side lists."
           },
           "inProgress": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the latest draft snapshot differs from the released snapshot."
           },
           "lastModifyTime": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Last modification time of the released snapshot."
           },
           "observedVersion": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Metadata version observed by the last successful reconciliation."
           },
           "permalink": {
-            "type": "string"
+            "type": "string",
+            "description": "Absolute permalink calculated from the content permalink policy."
           },
           "phase": {
-            "type": "string"
+            "type": "string",
+            "description": "Current publishing phase, such as DRAFT, PENDING_APPROVAL, PUBLISHED, or FAILED."
           }
         }
       },
       "PostVo": {
-        "required": [
-          "metadata"
-        ],
         "type": "object",
+        "description": "A value object for {@link Post Post}.",
         "properties": {
           "categories": {
             "type": "array",
@@ -2715,13 +3078,13 @@
             }
           }
         },
-        "description": "A value object for {@link Post Post}."
+        "required": [
+          "metadata"
+        ]
       },
       "Ref": {
-        "required": [
-          "name"
-        ],
         "type": "object",
+        "description": "Extension reference object. The name is mandatory",
         "properties": {
           "group": {
             "type": "string",
@@ -2740,13 +3103,13 @@
             "description": "Extension version"
           }
         },
-        "description": "Extension reference object. The name is mandatory"
+        "required": [
+          "group",
+          "kind",
+          "name"
+        ]
       },
       "RemoveOperation": {
-        "required": [
-          "op",
-          "path"
-        ],
         "type": "object",
         "properties": {
           "op": {
@@ -2756,19 +3119,18 @@
             ]
           },
           "path": {
-            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$",
             "type": "string",
             "description": "A JSON Pointer path pointing to the location to move/copy from.",
-            "example": "/a/b/c"
+            "example": "/a/b/c",
+            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$"
           }
-        }
-      },
-      "ReplaceOperation": {
+        },
         "required": [
           "op",
-          "path",
-          "value"
-        ],
+          "path"
+        ]
+      },
+      "ReplaceOperation": {
         "type": "object",
         "properties": {
           "op": {
@@ -2778,25 +3140,24 @@
             ]
           },
           "path": {
-            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$",
             "type": "string",
             "description": "A JSON Pointer path pointing to the location to move/copy from.",
-            "example": "/a/b/c"
+            "example": "/a/b/c",
+            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$"
           },
           "value": {
             "description": "Value can be any JSON value"
           }
-        }
+        },
+        "required": [
+          "op",
+          "path",
+          "value"
+        ]
       },
       "Reply": {
-        "required": [
-          "apiVersion",
-          "kind",
-          "metadata",
-          "spec",
-          "status"
-        ],
         "type": "object",
+        "description": "Reply extension that belongs to a top-level {@link Comment Comment}.",
         "properties": {
           "apiVersion": {
             "type": "string"
@@ -2813,41 +3174,123 @@
           "status": {
             "$ref": "#/components/schemas/ReplyStatus"
           }
-        }
+        },
+        "required": [
+          "apiVersion",
+          "kind",
+          "metadata",
+          "spec",
+          "status"
+        ]
       },
       "ReplyRequest": {
-        "required": [
-          "content",
-          "raw"
-        ],
         "type": "object",
+        "description": "Reply creation payload for console comment APIs.",
         "properties": {
           "allowNotification": {
             "type": "boolean",
-            "default": false
+            "default": true,
+            "description": "Whether to notify the owner of future replies. Only an explicit false disables notifications."
           },
           "content": {
-            "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "description": "Rendered HTML content for the reply. Unsafe HTML is rejected.",
+            "minLength": 1
           },
           "hidden": {
             "type": "boolean",
-            "default": false
+            "default": false,
+            "description": "Whether the reply should be hidden from normal display."
           },
           "owner": {
             "$ref": "#/components/schemas/CommentEmailOwner"
           },
           "quoteReply": {
-            "type": "string"
+            "type": "string",
+            "description": "Metadata name of the reply being quoted, if this reply quotes another reply."
           },
           "raw": {
-            "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "description": "Original reply text submitted by the editor.",
+            "minLength": 1
           }
         },
-        "description": "A request parameter object for {@link Reply Reply}."
+        "required": [
+          "content",
+          "raw"
+        ]
       },
       "ReplySpec": {
+        "type": "object",
+        "description": "Desired state of a reply.",
+        "properties": {
+          "allowNotification": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether notification subscriptions should be created for this comment or reply."
+          },
+          "approved": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the comment has passed moderation and may be visible."
+          },
+          "approvedTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time when the comment was approved."
+          },
+          "commentName": {
+            "type": "string",
+            "description": "Parent Comment metadata.name.",
+            "minLength": 1
+          },
+          "content": {
+            "type": "string",
+            "description": "Rendered HTML content displayed to REST and theme consumers.",
+            "minLength": 1
+          },
+          "creationTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation time supplied by the caller. If absent, metadata.creationTimestamp is used."
+          },
+          "hidden": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the comment should be hidden from public REST and theme output."
+          },
+          "ipAddress": {
+            "type": "string",
+            "description": "IP address recorded when the comment was submitted."
+          },
+          "owner": {
+            "$ref": "#/components/schemas/CommentOwner"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0,
+            "description": "Sorting priority. Higher values sort before lower values where priority ordering is applied."
+          },
+          "quoteReply": {
+            "type": "string",
+            "description": "Quoted Reply metadata.name when this reply responds to another reply."
+          },
+          "raw": {
+            "type": "string",
+            "description": "Raw comment body submitted by the owner before HTML sanitization and rendering.",
+            "minLength": 1
+          },
+          "top": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the comment is pinned above normal comment ordering."
+          },
+          "userAgent": {
+            "type": "string",
+            "description": "Browser user agent recorded when the comment was submitted."
+          }
+        },
         "required": [
           "allowNotification",
           "approved",
@@ -2858,88 +3301,32 @@
           "priority",
           "raw",
           "top"
-        ],
-        "type": "object",
-        "properties": {
-          "allowNotification": {
-            "type": "boolean",
-            "default": true
-          },
-          "approved": {
-            "type": "boolean",
-            "default": false
-          },
-          "approvedTime": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "commentName": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "content": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "creationTime": {
-            "type": "string",
-            "description": "The user-defined creation time default is \u003ccode\u003emetadata.creationTimestamp\u003c/code\u003e.",
-            "format": "date-time"
-          },
-          "hidden": {
-            "type": "boolean",
-            "default": false
-          },
-          "ipAddress": {
-            "type": "string"
-          },
-          "owner": {
-            "$ref": "#/components/schemas/CommentOwner"
-          },
-          "priority": {
-            "type": "integer",
-            "format": "int32",
-            "default": 0
-          },
-          "quoteReply": {
-            "type": "string"
-          },
-          "raw": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "top": {
-            "type": "boolean",
-            "default": false
-          },
-          "userAgent": {
-            "type": "string"
-          }
-        }
+        ]
       },
       "ReplyStatus": {
         "type": "object",
+        "description": "Observed state of a reply.",
         "properties": {
           "observedVersion": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Metadata version observed by the last successful reconciliation."
           }
         }
       },
       "ReplyVo": {
-        "required": [
-          "metadata",
-          "owner",
-          "spec",
-          "stats"
-        ],
         "type": "object",
+        "description": "A value object for {@link Reply Reply}.",
         "properties": {
           "metadata": {
             "$ref": "#/components/schemas/Metadata"
           },
           "owner": {
             "$ref": "#/components/schemas/OwnerInfo"
+          },
+          "permalink": {
+            "type": "string",
+            "description": "Frontend permalink to this reply, when its subject URL is available."
           },
           "spec": {
             "$ref": "#/components/schemas/ReplySpec"
@@ -2948,20 +3335,14 @@
             "$ref": "#/components/schemas/CommentStatsVo"
           }
         },
-        "description": "A chunk of items."
+        "required": [
+          "metadata",
+          "owner",
+          "spec",
+          "stats"
+        ]
       },
       "ReplyVoList": {
-        "required": [
-          "first",
-          "hasNext",
-          "hasPrevious",
-          "items",
-          "last",
-          "page",
-          "size",
-          "total",
-          "totalPages"
-        ],
         "type": "object",
         "properties": {
           "first": {
@@ -2970,7 +3351,7 @@
           },
           "hasNext": {
             "type": "boolean",
-            "description": "Indicates whether current page has previous page."
+            "description": "Indicates whether current page has next page."
           },
           "hasPrevious": {
             "type": "boolean",
@@ -2989,31 +3370,40 @@
           },
           "page": {
             "type": "integer",
-            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination."
           },
           "size": {
             "type": "integer",
-            "description": "Size of each page. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Size of each page. If not set or equal to 0, it means no pagination."
           },
           "total": {
             "type": "integer",
-            "description": "Total elements.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Total elements."
           },
           "totalPages": {
             "type": "integer",
-            "description": "Indicates total pages.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Indicates total pages."
           }
-        }
+        },
+        "required": [
+          "first",
+          "hasNext",
+          "hasPrevious",
+          "items",
+          "last",
+          "page",
+          "size",
+          "total",
+          "totalPages"
+        ]
       },
       "SearchOption": {
-        "required": [
-          "keyword"
-        ],
         "type": "object",
+        "description": "Search option. It is used to control search behavior.",
         "properties": {
           "annotations": {
             "type": "object",
@@ -3071,19 +3461,21 @@
             }
           },
           "keyword": {
-            "minLength": 1,
             "type": "string",
-            "description": "Search keyword."
+            "description": "Search keyword.",
+            "minLength": 1
           },
           "limit": {
-            "maximum": 1000,
-            "minimum": 1,
             "type": "integer",
+            "format": "int32",
             "description": "Limit of result.",
-            "format": "int32"
+            "maximum": 1000,
+            "minimum": 1
           }
         },
-        "description": "Search option. It is used to control search behavior."
+        "required": [
+          "keyword"
+        ]
       },
       "SearchResult": {
         "type": "object",
@@ -3112,6 +3504,97 @@
         }
       },
       "SinglePageSpec": {
+        "type": "object",
+        "description": "Desired single page content, publication, and rendering configuration.",
+        "properties": {
+          "allowComment": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether new comments are allowed for this single page."
+          },
+          "baseSnapshot": {
+            "type": "string",
+            "description": "Base Snapshot metadata.name used to reconstruct raw and rendered content from patches."
+          },
+          "cover": {
+            "type": "string",
+            "description": "Cover image URL or attachment URI of the single page."
+          },
+          "deleted": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the single page is logically deleted and should be treated as recycled."
+          },
+          "excerpt": {
+            "$ref": "#/components/schemas/Excerpt"
+          },
+          "headSnapshot": {
+            "type": "string",
+            "description": "Snapshot metadata.name containing the latest editable draft content."
+          },
+          "htmlMetas": {
+            "type": "array",
+            "description": "HTML meta tag attribute maps injected into the rendered single page head.",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "owner": {
+            "type": "string",
+            "description": "User metadata.name of the single page owner."
+          },
+          "pinned": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the single page should be pinned ahead of normal page ordering."
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0,
+            "description": "Sorting priority. Higher values sort before lower values where priority ordering is applied."
+          },
+          "publish": {
+            "type": "boolean",
+            "default": false,
+            "description": "Desired publish state. False keeps the single page as a draft or moves it back to draft."
+          },
+          "publishTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time when the single page was published or is scheduled to be published."
+          },
+          "releaseSnapshot": {
+            "type": "string",
+            "description": "Snapshot metadata.name selected as the published content version."
+          },
+          "slug": {
+            "type": "string",
+            "description": "URL slug used to build the single page permalink.",
+            "minLength": 1
+          },
+          "template": {
+            "type": "string",
+            "description": "Theme template used to render this single page."
+          },
+          "title": {
+            "type": "string",
+            "description": "Display title of the single page.",
+            "minLength": 1
+          },
+          "visible": {
+            "type": "string",
+            "description": "Visibility used by theme-side and public REST queries; anonymous clients only receive PUBLIC single pages.",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL",
+              "PRIVATE"
+            ]
+          }
+        },
         "required": [
           "allowComment",
           "deleted",
@@ -3122,139 +3605,71 @@
           "slug",
           "title",
           "visible"
-        ],
-        "type": "object",
-        "properties": {
-          "allowComment": {
-            "type": "boolean",
-            "default": true
-          },
-          "baseSnapshot": {
-            "type": "string"
-          },
-          "cover": {
-            "type": "string"
-          },
-          "deleted": {
-            "type": "boolean",
-            "default": false
-          },
-          "excerpt": {
-            "$ref": "#/components/schemas/Excerpt"
-          },
-          "headSnapshot": {
-            "type": "string"
-          },
-          "htmlMetas": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
-            }
-          },
-          "owner": {
-            "type": "string"
-          },
-          "pinned": {
-            "type": "boolean",
-            "default": false
-          },
-          "priority": {
-            "type": "integer",
-            "format": "int32",
-            "default": 0
-          },
-          "publish": {
-            "type": "boolean",
-            "default": false
-          },
-          "publishTime": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "releaseSnapshot": {
-            "type": "string",
-            "description": "引用到的已发布的内容，用于主题端显示."
-          },
-          "slug": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "template": {
-            "type": "string"
-          },
-          "title": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "visible": {
-            "type": "string",
-            "enum": [
-              "PUBLIC",
-              "INTERNAL",
-              "PRIVATE"
-            ],
-            "default": "PUBLIC"
-          }
-        }
+        ]
       },
       "SinglePageStatus": {
         "type": "object",
+        "description": "Observed single page state derived by content reconcilers.",
         "properties": {
           "commentsCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Total number of comments associated with the content item."
           },
           "conditions": {
             "type": "array",
+            "description": "Reconciliation conditions reported by controllers for this content item.",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
             "properties": {
               "empty": {
                 "type": "boolean"
               }
-            },
-            "items": {
-              "$ref": "#/components/schemas/Condition"
             }
           },
           "contributors": {
             "type": "array",
+            "description": "User metadata.name values that contributed to the content snapshots.",
             "items": {
               "type": "string"
             }
           },
           "excerpt": {
-            "type": "string"
+            "type": "string",
+            "description": "Excerpt text resolved from the content excerpt configuration."
           },
           "hideFromList": {
             "type": "boolean",
-            "description": "see {@link Category.CategorySpec#isHideFromList Category.CategorySpec#isHideFromList()}."
+            "description": "Whether any associated category hides this content item from theme-side lists."
           },
           "inProgress": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the latest draft snapshot differs from the released snapshot."
           },
           "lastModifyTime": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Last modification time of the released snapshot."
           },
           "observedVersion": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Metadata version observed by the last successful reconciliation."
           },
           "permalink": {
-            "type": "string"
+            "type": "string",
+            "description": "Absolute permalink calculated from the content permalink policy."
           },
           "phase": {
-            "type": "string"
+            "type": "string",
+            "description": "Current publishing phase, such as DRAFT, PENDING_APPROVAL, PUBLISHED, or FAILED."
           }
         }
       },
       "SinglePageVo": {
-        "required": [
-          "metadata"
-        ],
         "type": "object",
+        "description": "A value object for {@link SinglePage SinglePage}.",
         "properties": {
           "content": {
             "$ref": "#/components/schemas/ContentVo"
@@ -3281,10 +3696,13 @@
             "$ref": "#/components/schemas/SinglePageStatus"
           }
         },
-        "description": "A value object for {@link SinglePage SinglePage}."
+        "required": [
+          "metadata"
+        ]
       },
       "SiteStatsVo": {
         "type": "object",
+        "description": "A value object for site stats.",
         "properties": {
           "category": {
             "type": "integer",
@@ -3306,11 +3724,11 @@
             "type": "integer",
             "format": "int32"
           }
-        },
-        "description": "A value object for site stats."
+        }
       },
       "StatsVo": {
         "type": "object",
+        "description": "Stats value object.",
         "properties": {
           "comment": {
             "type": "integer",
@@ -3324,59 +3742,69 @@
             "type": "integer",
             "format": "int32"
           }
-        },
-        "description": "Stats value object."
+        }
       },
       "TagSpec": {
+        "type": "object",
+        "description": "Desired tag display and rendering configuration.",
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "Display color of the tag in 3- or 6-digit hex notation, such as #fff or #ffffff.",
+            "pattern": "^#([a-fA-F0-9]{6}|[a-fA-F0-9]{3})$"
+          },
+          "cover": {
+            "type": "string",
+            "description": "Cover image URL or attachment URI of the tag."
+          },
+          "description": {
+            "type": "string",
+            "description": "Human-readable description of the tag."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Display name of the tag.",
+            "minLength": 1
+          },
+          "slug": {
+            "type": "string",
+            "description": "URL slug used to build the tag permalink.",
+            "minLength": 1
+          }
+        },
         "required": [
           "displayName",
           "slug"
-        ],
-        "type": "object",
-        "properties": {
-          "color": {
-            "pattern": "^#([a-fA-F0-9]{6}|[a-fA-F0-9]{3})$",
-            "type": "string",
-            "description": "Color regex explanation.\n \u003cpre\u003e\n ^                 # start of the line\n #                 # start with a number sign `#`\n (                 # start of (group 1)\n   [a-fA-F0-9]{6}  # support z-f, A-F and 0-9, with a length of 6\n   |               # or\n   [a-fA-F0-9]{3}  # support z-f, A-F and 0-9, with a length of 3\n )                 # end of (group 1)\n $                 # end of the line\n \u003c/pre\u003e"
-          },
-          "cover": {
-            "type": "string"
-          },
-          "displayName": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "slug": {
-            "minLength": 1,
-            "type": "string"
-          }
-        }
+        ]
       },
       "TagStatus": {
         "type": "object",
+        "description": "Observed tag state derived by content reconcilers.",
         "properties": {
           "observedVersion": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Metadata version observed by the last successful reconciliation."
           },
           "permalink": {
-            "type": "string"
+            "type": "string",
+            "description": "Absolute permalink calculated from the tag permalink policy."
           },
           "postCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Total number of posts associated with the tag."
           },
           "visiblePostCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Total number of published and public posts associated with the tag."
           }
         }
       },
       "TagVo": {
-        "required": [
-          "metadata"
-        ],
         "type": "object",
+        "description": "A value object for {@link Tag Tag}.",
         "properties": {
           "metadata": {
             "$ref": "#/components/schemas/Metadata"
@@ -3392,20 +3820,11 @@
             "$ref": "#/components/schemas/TagStatus"
           }
         },
-        "description": "A value object for {@link Tag Tag}."
+        "required": [
+          "metadata"
+        ]
       },
       "TagVoList": {
-        "required": [
-          "first",
-          "hasNext",
-          "hasPrevious",
-          "items",
-          "last",
-          "page",
-          "size",
-          "total",
-          "totalPages"
-        ],
         "type": "object",
         "properties": {
           "first": {
@@ -3414,7 +3833,7 @@
           },
           "hasNext": {
             "type": "boolean",
-            "description": "Indicates whether current page has previous page."
+            "description": "Indicates whether current page has next page."
           },
           "hasPrevious": {
             "type": "boolean",
@@ -3433,32 +3852,38 @@
           },
           "page": {
             "type": "integer",
-            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Page number, starts from 1. If not set or equal to 0, it means no pagination."
           },
           "size": {
             "type": "integer",
-            "description": "Size of each page. If not set or equal to 0, it means no pagination.",
-            "format": "int32"
+            "format": "int32",
+            "description": "Size of each page. If not set or equal to 0, it means no pagination."
           },
           "total": {
             "type": "integer",
-            "description": "Total elements.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Total elements."
           },
           "totalPages": {
             "type": "integer",
-            "description": "Indicates total pages.",
-            "format": "int64"
+            "format": "int64",
+            "description": "Indicates total pages."
           }
-        }
+        },
+        "required": [
+          "first",
+          "hasNext",
+          "hasPrevious",
+          "items",
+          "last",
+          "page",
+          "size",
+          "total",
+          "totalPages"
+        ]
       },
       "TestOperation": {
-        "required": [
-          "op",
-          "path",
-          "value"
-        ],
         "type": "object",
         "properties": {
           "op": {
@@ -3468,29 +3893,43 @@
             ]
           },
           "path": {
-            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$",
             "type": "string",
             "description": "A JSON Pointer path pointing to the location to move/copy from.",
-            "example": "/a/b/c"
+            "example": "/a/b/c",
+            "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$"
           },
           "value": {
             "description": "Value can be any JSON value"
           }
-        }
+        },
+        "required": [
+          "op",
+          "path",
+          "value"
+        ]
       },
       "VoteRequest": {
         "type": "object",
+        "description": "Payload for voting on an extension resource.",
         "properties": {
           "group": {
-            "type": "string"
+            "type": "string",
+            "description": "API group of the extension resource"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "extension resource \u003ccode\u003emetadata.name\u003c/code\u003e"
           },
           "plural": {
-            "type": "string"
+            "type": "string",
+            "description": "plural name of the extension resource"
           }
-        }
+        },
+        "required": [
+          "group",
+          "name",
+          "plural"
+        ]
       }
     },
     "securitySchemes": {

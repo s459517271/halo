@@ -1,9 +1,4 @@
 <script lang="ts" setup>
-import AnnotationsForm from "@/components/form/AnnotationsForm.vue";
-import { singlePageLabels } from "@/constants/labels";
-import { FormType } from "@/types/slug";
-import { toDatetimeLocal, toISOString } from "@/utils/date";
-import { randomUUID } from "@/utils/id";
 import useSlugify from "@console/composables/use-slugify";
 import { useThemeCustomTemplates } from "@console/modules/interface/themes/composables/use-theme";
 import { submitForm, type FormKitNode } from "@formkit/core";
@@ -16,9 +11,12 @@ import {
   VModal,
   VSpace,
 } from "@halo-dev/components";
-import { cloneDeep } from "lodash-es";
+import { FormType, utils } from "@halo-dev/ui-shared";
+import { cloneDeep } from "es-toolkit";
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import type AnnotationsForm from "@/components/form/AnnotationsForm.vue";
+import { singlePageLabels } from "@/constants/labels";
 import { usePageUpdateMutate } from "../composables/use-page-update-mutate";
 
 const props = withDefaults(
@@ -64,7 +62,7 @@ const formState = ref<SinglePage>({
   apiVersion: "content.halo.run/v1alpha1",
   kind: "SinglePage",
   metadata: {
-    name: randomUUID(),
+    name: utils.id.uuid(),
   },
 });
 const modal = ref<InstanceType<typeof VModal> | null>(null);
@@ -109,8 +107,7 @@ const handlePublishClick = () => {
 const { mutateAsync: singlePageUpdateMutate } = usePageUpdateMutate();
 
 const handleSave = async () => {
-  annotationsFormRef.value?.handleSubmit();
-  await nextTick();
+  await annotationsFormRef.value?.handleSubmit();
 
   const { customAnnotations, annotations, customFormInvalid, specFormInvalid } =
     annotationsFormRef.value || {};
@@ -152,8 +149,7 @@ const handleSave = async () => {
 };
 
 const handlePublish = async () => {
-  annotationsFormRef.value?.handleSubmit();
-  await nextTick();
+  await annotationsFormRef.value?.handleSubmit();
 
   const { customAnnotations, annotations, customFormInvalid, specFormInvalid } =
     annotationsFormRef.value || {};
@@ -234,7 +230,9 @@ watch(
   (value) => {
     if (value) {
       formState.value = cloneDeep(value);
-      publishTime.value = toDatetimeLocal(formState.value.spec.publishTime);
+      publishTime.value = utils.date.toDatetimeLocal(
+        formState.value.spec.publishTime
+      );
     }
   },
   {
@@ -245,12 +243,18 @@ watch(
 watch(
   () => publishTime.value,
   (value) => {
-    formState.value.spec.publishTime = value ? toISOString(value) : undefined;
+    formState.value.spec.publishTime = value
+      ? utils.date.toISOString(value)
+      : undefined;
   }
 );
 
 // custom templates
-const { templates } = useThemeCustomTemplates("page");
+const {
+  templates,
+  isInitialLoading: templatesLoading,
+  isError: templatesError,
+} = useThemeCustomTemplates("page", () => formState.value.spec.template);
 
 // slug
 const { handleGenerateSlug } = useSlugify(
@@ -284,10 +288,19 @@ async function slugUniqueValidation(node: FormKitNode) {
   const { data: pagesWithSameSlug } =
     await coreApiClient.content.singlePage.listSinglePage({
       fieldSelector,
+      page: 1,
+      size: 1,
     });
 
   return !pagesWithSameSlug.total;
 }
+
+const showPublishButton = computed(() => {
+  return (
+    props.publishSupport &&
+    formState.value.metadata.labels?.[singlePageLabels.PUBLISHED] !== "true"
+  );
+});
 </script>
 
 <template>
@@ -310,28 +323,30 @@ async function slugUniqueValidation(node: FormKitNode) {
       @submit="handleSubmit"
     >
       <div>
-        <div class="md:grid md:grid-cols-4 md:gap-6">
+        <div class="md:grid! md:grid-cols-4 md:gap-6">
           <div class="md:col-span-1">
             <div class="sticky top-0">
-              <span class="text-base font-medium text-gray-900">
+              <span class="text-foreground text-base font-medium">
                 {{ $t("core.page.settings.groups.general") }}
               </span>
             </div>
           </div>
-          <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+          <div
+            class="formkit-stack divide-border mt-5 divide-y md:col-span-3 md:mt-0!"
+          >
             <FormKit
               v-model="formState.spec.title"
               :label="$t('core.page.settings.fields.title.label')"
               type="text"
               name="title"
-              validation="required|length:0,100"
+              validation="required|length:0,1024"
             ></FormKit>
             <FormKit
               v-model="formState.spec.slug"
               :label="$t('core.page.settings.fields.slug.label')"
               name="slug"
               type="text"
-              validation="required|length:0,100|slugUniqueValidation"
+              validation="required|length:0,1024|slugUniqueValidation"
               :validation-rules="{ slugUniqueValidation }"
               :validation-messages="{
                 slugUniqueValidation: $t(
@@ -341,17 +356,16 @@ async function slugUniqueValidation(node: FormKitNode) {
               :help="$t('core.page.settings.fields.slug.help')"
             >
               <template #suffix>
-                <div
-                  v-tooltip="
-                    $t('core.page.settings.fields.slug.refresh_message')
-                  "
-                  class="group flex h-full cursor-pointer items-center border-l px-3 transition-all hover:bg-gray-100"
+                <VButton
+                  :label="$t('core.page.settings.fields.slug.refresh_message')"
+                  class="mr-[3px]"
+                  size="xs"
                   @click="handleGenerateSlug(true)"
                 >
-                  <IconRefreshLine
-                    class="h-4 w-4 text-gray-500 group-hover:text-gray-700"
-                  />
-                </div>
+                  <template #icon>
+                    <IconRefreshLine />
+                  </template>
+                </VButton>
               </template>
             </FormKit>
             <FormKit
@@ -370,24 +384,37 @@ async function slugUniqueValidation(node: FormKitNode) {
               :label="$t('core.page.settings.fields.raw_excerpt.label')"
               type="textarea"
               validation="length:0,1024"
-              :rows="5"
+              auto-height
+              :max-auto-height="200"
+            ></FormKit>
+            <FormKit
+              v-model="formState.spec.cover"
+              :label="$t('core.page.settings.fields.cover.label')"
+              type="attachment"
+              name="cover"
+              width="50%"
+              aspect-ratio="16/9"
+              :accepts="['image/*']"
+              validation="length:0,1024"
             ></FormKit>
           </div>
         </div>
 
         <div class="py-5">
-          <div class="border-t border-gray-200"></div>
+          <div class="border-border border-t"></div>
         </div>
 
-        <div class="md:grid md:grid-cols-4 md:gap-6">
+        <div class="md:grid! md:grid-cols-4 md:gap-6">
           <div class="md:col-span-1">
             <div class="sticky top-0">
-              <span class="text-base font-medium text-gray-900">
+              <span class="text-foreground text-base font-medium">
                 {{ $t("core.page.settings.groups.advanced") }}
               </span>
             </div>
           </div>
-          <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+          <div
+            class="formkit-stack divide-border mt-5 divide-y md:col-span-3 md:mt-0!"
+          >
             <FormKit
               v-model="formState.spec.allowComment"
               name="allowComment"
@@ -416,25 +443,16 @@ async function slugUniqueValidation(node: FormKitNode) {
             <FormKit
               v-model="publishTime"
               :label="$t('core.page.settings.fields.publish_time.label')"
-              type="datetime-local"
+              type="datetimepicker"
               name="publishTime"
-              min="0000-01-01T00:00"
-              max="9999-12-31T23:59"
             ></FormKit>
             <FormKit
               v-model="formState.spec.template"
               :options="templates"
+              :disabled="templatesLoading || templatesError"
               :label="$t('core.page.settings.fields.template.label')"
               type="select"
               name="template"
-            ></FormKit>
-            <FormKit
-              v-model="formState.spec.cover"
-              :label="$t('core.page.settings.fields.cover.label')"
-              type="attachment"
-              name="cover"
-              :accepts="['image/*']"
-              validation="length:0,1024"
             ></FormKit>
           </div>
         </div>
@@ -442,21 +460,22 @@ async function slugUniqueValidation(node: FormKitNode) {
     </FormKit>
 
     <div class="py-5">
-      <div class="border-t border-gray-200"></div>
+      <div class="border-border border-t"></div>
     </div>
 
-    <div class="md:grid md:grid-cols-4 md:gap-6">
+    <div class="md:grid! md:grid-cols-4 md:gap-6">
       <div class="md:col-span-1">
         <div class="sticky top-0">
-          <span class="text-base font-medium text-gray-900">
+          <span class="text-foreground text-base font-medium">
             {{ $t("core.page.settings.groups.annotations") }}
           </span>
         </div>
       </div>
-      <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+      <div class="divide-border mt-5 divide-y md:col-span-3 md:mt-0!">
         <AnnotationsForm
           :key="formState.metadata.name"
           ref="annotationsFormRef"
+          :form-data="formState"
           :value="formState.metadata.annotations"
           kind="SinglePage"
           group="content.halo.run"
@@ -468,24 +487,26 @@ async function slugUniqueValidation(node: FormKitNode) {
       <div class="flex items-center justify-between">
         <VSpace>
           <VButton
-            v-if="
-              publishSupport &&
-              formState.metadata.labels?.[singlePageLabels.PUBLISHED] !== 'true'
-            "
+            v-if="showPublishButton"
             :loading="publishing"
-            type="secondary"
+            color="primary"
             @click="handlePublishClick()"
           >
             {{ $t("core.common.buttons.publish") }}
           </VButton>
           <VButton
             :loading="isSubmitting"
-            type="secondary"
+            color="primary"
+            :variant="showPublishButton ? 'outline' : 'solid'"
             @click="handleSaveClick"
           >
-            {{ $t("core.common.buttons.save") }}
+            {{
+              showPublishButton
+                ? $t("core.common.buttons.save_only")
+                : $t("core.common.buttons.save")
+            }}
           </VButton>
-          <VButton type="default" @click="modal?.close()">
+          <VButton color="neutral" @click="modal?.close()">
             {{ $t("core.common.buttons.close") }}
           </VButton>
         </VSpace>
@@ -495,8 +516,8 @@ async function slugUniqueValidation(node: FormKitNode) {
             formState.metadata.labels?.[singlePageLabels.PUBLISHED] === 'true'
           "
           :loading="publishCanceling"
-          type="danger"
-          ghost
+          color="danger"
+          variant="ghost"
           @click="handleUnpublish()"
         >
           {{ $t("core.common.buttons.cancel_publish") }}

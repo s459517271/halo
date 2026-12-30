@@ -12,6 +12,7 @@ import IconArrowUpLine from "~icons/ri/arrow-up-s-line";
 import IconBookRead from "~icons/ri/book-read-line";
 import IconCalendar from "~icons/ri/calendar-line";
 import IconCharacterRecognition from "~icons/ri/character-recognition-line";
+import IconCheck from "~icons/ri/check-line";
 import IconCheckboxFill from "~icons/ri/checkbox-circle-fill";
 import IconCheckboxCircle from "~icons/ri/checkbox-circle-line";
 import IconClipboardLine from "~icons/ri/clipboard-line";
@@ -28,6 +29,7 @@ import IconExchange from "~icons/ri/exchange-line";
 import IconExternalLinkLine from "~icons/ri/external-link-line";
 import IconEye from "~icons/ri/eye-line";
 import IconEyeOff from "~icons/ri/eye-off-line";
+import IconFilter3Line from "~icons/ri/filter-3-line";
 import IconFolder from "~icons/ri/folder-2-line";
 import IconForbidLine from "~icons/ri/forbid-line";
 import IconGitBranch from "~icons/ri/git-branch-line";
@@ -64,6 +66,7 @@ import IconStopCircle from "~icons/ri/stop-circle-line";
 import IconTablet from "~icons/ri/tablet-line";
 import IconTeam from "~icons/ri/team-fill";
 import IconTerminalBoxLine from "~icons/ri/terminal-box-line";
+import IconThumbUpLine from "~icons/ri/thumb-up-line";
 import IconTimerLine from "~icons/ri/timer-line";
 import IconToolsFill from "~icons/ri/tools-fill";
 import IconRiUpload2Fill from "~icons/ri/upload-2-fill";
@@ -90,6 +93,7 @@ export {
   IconBookRead,
   IconCalendar,
   IconCharacterRecognition,
+  IconCheck,
   IconCheckboxCircle,
   IconCheckboxFill,
   IconClipboardLine,
@@ -105,6 +109,7 @@ export {
   IconExternalLinkLine,
   IconEye,
   IconEyeOff,
+  IconFilter3Line,
   IconFolder,
   IconForbidLine,
   IconGitBranch,
@@ -143,6 +148,7 @@ export {
   IconTablet,
   IconTeam,
   IconTerminalBoxLine,
+  IconThumbUpLine,
   IconTimerLine,
   IconToolsFill,
   IconUpload,

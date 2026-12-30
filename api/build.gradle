@@ -1,9 +1,10 @@
 plugins {
     id 'java-library'
-    id 'halo.publish'
+    alias(libs.plugins.vanniktech.maven.publish)
     id 'jacoco'
     alias(libs.plugins.lombok)
     alias(libs.plugins.versions)
+    alias(libs.plugins.spotless)
 }
 
 group = 'run.halo.app'
@@ -22,8 +23,6 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
     }
-    withJavadocJar()
-    withSourcesJar()
 }
 
 jar {
@@ -32,19 +31,20 @@ jar {
                 'Implementation-Title': project.name,
                 'Implementation-Version': project.version,
                 'Implementation-Vendor': 'Halo Project',
-        )
+                )
     }
 }
 
 repositories {
     mavenCentral()
-    maven { url = 'https://repo.spring.io/milestone' }
-    maven { url = 'https://s01.oss.sonatype.org/content/repositories/snapshots' }
 }
 
 dependencies {
     api platform(project(':platform:application'))
     annotationProcessor platform(project(':platform:application'))
+
+    // jspecify
+    api 'org.jspecify:jspecify'
 
     api 'org.springframework.boot:spring-boot-starter-actuator'
     api 'org.springframework.boot:spring-boot-starter-mail'
@@ -53,6 +53,9 @@ dependencies {
     api 'org.springframework.boot:spring-boot-starter-validation'
     api 'org.springframework.boot:spring-boot-starter-data-r2dbc'
     api 'org.springframework.session:spring-session-core'
+    api 'org.springframework.boot:spring-boot-jackson2'
+    api 'org.springframework.boot:spring-boot-integration'
+    api 'org.springframework.boot:spring-boot-session'
 
     // Spring Security
     api 'org.springframework.boot:spring-boot-starter-security'
@@ -60,12 +63,13 @@ dependencies {
     api 'org.springframework.security:spring-security-oauth2-client'
     api 'org.springframework.security:spring-security-oauth2-resource-server'
 
+    api 'io.micrometer:context-propagation'
+
     // Cache
     api "org.springframework.boot:spring-boot-starter-cache"
     api "com.github.ben-manes.caffeine:caffeine"
 
     api "org.springdoc:springdoc-openapi-starter-webflux-ui"
-    api 'org.openapi4j:openapi-schema-validator'
     api "net.bytebuddy:byte-buddy"
     api "org.bouncycastle:bcpkix-jdk18on"
 
@@ -83,16 +87,18 @@ dependencies {
     api "org.jsoup:jsoup"
     api "io.github.java-diff-utils:java-diff-utils"
     api "org.springframework.integration:spring-integration-core"
+    // Keep the Jackson 2 based json-patch for plugins that may use it transitively. Halo itself
+    // handles JSON Merge Patch with Jackson 3.
     api "com.github.java-json-tools:json-patch"
     api "org.thymeleaf.extras:thymeleaf-extras-springsecurity6"
     api 'org.apache.tika:tika-core'
-    api "org.imgscalr:imgscalr-lib"
-    api 'com.drewnoakes:metadata-extractor'
+    api 'net.coobird:thumbnailator'
 
-    api "io.github.resilience4j:resilience4j-spring-boot3"
+    api "io.github.resilience4j:resilience4j-spring-boot4"
     api "io.github.resilience4j:resilience4j-reactor"
 
     api "com.j256.two-factor-auth:two-factor-auth"
+    api 'com.github.ua-parser:uap-java'
 
     runtimeOnly 'io.r2dbc:r2dbc-h2'
     runtimeOnly 'org.postgresql:postgresql'
@@ -110,13 +116,10 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-publishing {
-    publications.named('mavenJava', MavenPublication) {
-        from components.java
-        pom {
-            name = 'API library'
-            description = "$project.description"
-        }
+mavenPublishing {
+    pom {
+        name = 'API library'
+        description = project.description
     }
 }
 
@@ -129,5 +132,11 @@ tasks.named('jacocoTestReport') {
     reports {
         xml.required = true
         html.required = false
+    }
+}
+
+spotless {
+    java {
+        palantirJavaFormat("2.90.0").formatJavadoc(true)
     }
 }

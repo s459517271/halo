@@ -7,14 +7,15 @@ import java.net.URL;
 import java.time.Duration;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.web.reactive.WebFluxProperties;
+import org.jspecify.annotations.Nullable;
+import org.springframework.boot.webflux.autoconfigure.WebFluxProperties;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpRequest;
-import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import reactor.core.Exceptions;
 import run.halo.app.infra.properties.HaloProperties;
+import run.halo.app.infra.utils.ExternalUrlUtils;
 
 /**
  * Default implementation for getting external url from system config first, halo properties second.
@@ -29,14 +30,15 @@ class SystemConfigFirstExternalUrlSupplier implements ExternalUrlSupplier {
 
     private final WebFluxProperties webFluxProperties;
 
-    private final SystemConfigurableEnvironmentFetcher systemConfigFetcher;
+    private final SystemConfigFetcher systemConfigFetcher;
 
     @Nullable
     private URL externalUrl;
 
-    public SystemConfigFirstExternalUrlSupplier(HaloProperties haloProperties,
-        WebFluxProperties webFluxProperties,
-        SystemConfigurableEnvironmentFetcher systemConfigFetcher) {
+    public SystemConfigFirstExternalUrlSupplier(
+            HaloProperties haloProperties,
+            WebFluxProperties webFluxProperties,
+            SystemConfigFetcher systemConfigFetcher) {
         this.haloProperties = haloProperties;
         this.webFluxProperties = webFluxProperties;
         this.systemConfigFetcher = systemConfigFetcher;
@@ -49,26 +51,28 @@ class SystemConfigFirstExternalUrlSupplier implements ExternalUrlSupplier {
 
     @EventListener
     void onExternalUrlChanged(ExternalUrlChangedEvent event) {
-        this.externalUrl = event.getExternalUrl();
+        this.externalUrl = normalizeUrl(event.getExternalUrl());
     }
 
     Optional<URL> refetchExternalUrl() {
-        return systemConfigFetcher.getBasic()
-            .mapNotNull(SystemSetting.Basic::getExternalUrl)
-            .filter(StringUtils::hasText)
-            .mapNotNull(externalUrlString -> {
-                try {
-                    return URI.create(externalUrlString).toURL();
-                } catch (MalformedURLException e) {
-                    log.error("""
+        return systemConfigFetcher
+                .getBasic()
+                .mapNotNull(SystemSetting.Basic::getExternalUrl)
+                .filter(StringUtils::hasText)
+                .mapNotNull(externalUrlString -> {
+                    try {
+                        return URI.create(ExternalUrlUtils.toAscii(externalUrlString))
+                                .toURL();
+                    } catch (MalformedURLException e) {
+                        log.error("""
                         Cannot parse external URL {} from system config. Fallback to default \
                         external URL supplier from properties.\
                         """, externalUrlString, e);
-                    // For continuing the application startup, we need to return null here.
-                    return null;
-                }
-            })
-            .blockOptional(Duration.ofSeconds(10));
+                        // For continuing the application startup, we need to return null here.
+                        return null;
+                    }
+                })
+                .blockOptional(Duration.ofSeconds(10));
     }
 
     @Override
@@ -78,9 +82,9 @@ class SystemConfigFirstExternalUrlSupplier implements ExternalUrlSupplier {
                 return URI.create(getBasePath());
             }
             if (externalUrl != null) {
-                return externalUrl.toURI();
+                return normalizeUrl(externalUrl).toURI();
             }
-            return haloProperties.getExternalUrl().toURI();
+            return normalizeUrl(haloProperties.getExternalUrl()).toURI();
         } catch (URISyntaxException e) {
             throw Exceptions.propagate(e);
         }
@@ -89,24 +93,43 @@ class SystemConfigFirstExternalUrlSupplier implements ExternalUrlSupplier {
     @Override
     public URL getURL(HttpRequest request) {
         if (this.externalUrl != null) {
-            return this.externalUrl;
+            return normalizeUrl(this.externalUrl);
         }
-        var externalUrl = haloProperties.getExternalUrl();
-        if (externalUrl != null) {
-            return externalUrl;
+        var url = normalizeUrl(haloProperties.getExternalUrl());
+        if (url != null) {
+            return url;
         }
         try {
-            externalUrl = request.getURI().resolve(getBasePath()).toURL();
+            url = normalizeUrl(request.getURI().resolve(getBasePath()).toURL());
         } catch (MalformedURLException e) {
             throw new RuntimeException("Cannot parse request URI to URL.", e);
         }
-        return externalUrl;
+        return url;
     }
 
     @Nullable
     @Override
     public URL getRaw() {
-        return externalUrl != null ? externalUrl : haloProperties.getExternalUrl();
+        return normalizeUrl(externalUrl != null ? externalUrl : haloProperties.getExternalUrl());
+    }
+
+    @Nullable
+    private static URL normalizeUrl(@Nullable URL url) {
+        if (url == null) {
+            return null;
+        }
+        var externalUrlString = url.toString();
+        var normalizedUrlString = ExternalUrlUtils.toAscii(externalUrlString);
+        if (normalizedUrlString.equals(externalUrlString)) {
+            return url;
+        }
+        try {
+            return URI.create(normalizedUrlString).toURL();
+        } catch (IllegalArgumentException | MalformedURLException e) {
+            // Keep the original URL if the normalized URL cannot be parsed as a URI.
+            log.debug("Failed to normalize external URL: {}", externalUrlString, e);
+            return url;
+        }
     }
 
     private String getBasePath() {

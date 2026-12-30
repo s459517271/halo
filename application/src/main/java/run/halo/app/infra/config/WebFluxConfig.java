@@ -5,25 +5,29 @@ import static org.springframework.web.reactive.function.server.RequestPredicates
 import static org.springframework.web.reactive.function.server.RequestPredicates.path;
 import static run.halo.app.infra.utils.FileUtils.checkDirectoryTraversal;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.web.WebProperties;
-import org.springframework.boot.autoconfigure.web.reactive.WebFluxRegistrations;
+import org.springframework.boot.webflux.autoconfigure.WebFluxRegistrations;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.CodecConfigurer;
 import org.springframework.http.codec.HttpMessageWriter;
 import org.springframework.http.codec.ServerCodecConfigurer;
-import org.springframework.http.codec.json.Jackson2JsonDecoder;
-import org.springframework.http.codec.json.Jackson2JsonEncoder;
-import org.springframework.lang.NonNull;
+import org.springframework.http.codec.json.JacksonJsonDecoder;
+import org.springframework.http.codec.json.JacksonJsonEncoder;
 import org.springframework.web.filter.reactive.ServerWebExchangeContextFilter;
 import org.springframework.web.filter.reactive.UrlHandlerFilter;
 import org.springframework.web.reactive.config.ResourceHandlerRegistration;
@@ -37,39 +41,40 @@ import org.springframework.web.reactive.resource.PathResourceResolver;
 import org.springframework.web.reactive.result.method.annotation.RequestMappingHandlerAdapter;
 import org.springframework.web.reactive.result.view.ViewResolutionResultHandler;
 import org.springframework.web.reactive.result.view.ViewResolver;
+import reactor.core.publisher.Mono;
+import run.halo.app.core.attachment.AttachmentRootGetter;
+import run.halo.app.core.attachment.thumbnail.LocalThumbnailService;
+import run.halo.app.core.attachment.thumbnail.ThumbnailResourceTransformer;
 import run.halo.app.core.endpoint.WebSocketHandlerMapping;
 import run.halo.app.core.endpoint.console.CustomEndpointsBuilder;
 import run.halo.app.core.extension.endpoint.CustomEndpoint;
 import run.halo.app.infra.SecureRequestMappingHandlerAdapter;
-import run.halo.app.infra.console.ProxyFilter;
-import run.halo.app.infra.console.WebSocketRequestPredicate;
 import run.halo.app.infra.properties.AttachmentProperties;
 import run.halo.app.infra.properties.HaloProperties;
+import run.halo.app.infra.ui.UIThemeService;
+import run.halo.app.infra.ui.WebSocketRequestPredicate;
 import run.halo.app.infra.webfilter.AdditionalWebFilterChainProxy;
-import run.halo.app.infra.webfilter.LocaleChangeWebFilter;
 import run.halo.app.plugin.extensionpoint.ExtensionGetter;
-import run.halo.app.theme.UserLocaleRequestAttributeWriteFilter;
+import tools.jackson.databind.json.JsonMapper;
 
+@Slf4j
 @Configuration
+@RequiredArgsConstructor
 public class WebFluxConfig implements WebFluxConfigurer {
 
-    private final ObjectMapper objectMapper;
+    private final JsonMapper jsonMapper;
 
     private final HaloProperties haloProp;
 
-    private final WebProperties.Resources resourceProperties;
+    private final WebProperties webProperties;
 
     private final ApplicationContext applicationContext;
 
-    public WebFluxConfig(ObjectMapper objectMapper,
-        HaloProperties haloProp,
-        WebProperties webProperties,
-        ApplicationContext applicationContext) {
-        this.objectMapper = objectMapper;
-        this.haloProp = haloProp;
-        this.resourceProperties = webProperties.getResources();
-        this.applicationContext = applicationContext;
-    }
+    private final LocalThumbnailService localThumbnailService;
+
+    private final AttachmentRootGetter attachmentRootGetter;
+
+    private final ObjectProvider<UIThemeService> uiThemeServiceProvider;
 
     @Bean
     WebFluxRegistrations webFluxRegistrations() {
@@ -85,17 +90,14 @@ public class WebFluxConfig implements WebFluxConfigurer {
     }
 
     @Bean
-    ServerResponse.Context context(CodecConfigurer codec,
-        ViewResolutionResultHandler resultHandler) {
+    ServerResponse.Context context(CodecConfigurer codec, ViewResolutionResultHandler resultHandler) {
         return new ServerResponse.Context() {
             @Override
-            @NonNull
             public List<HttpMessageWriter<?>> messageWriters() {
                 return codec.getWriters();
             }
 
             @Override
-            @NonNull
             public List<ViewResolver> viewResolvers() {
                 return resultHandler.getViewResolvers();
             }
@@ -107,8 +109,8 @@ public class WebFluxConfig implements WebFluxConfigurer {
         // we need to customize the Jackson2Json[Decoder][Encoder] here to serialize and
         // deserialize special types, e.g.: Instant, LocalDateTime. So we use ObjectMapper
         // created by outside.
-        configurer.defaultCodecs().jackson2JsonDecoder(new Jackson2JsonDecoder(objectMapper));
-        configurer.defaultCodecs().jackson2JsonEncoder(new Jackson2JsonEncoder(objectMapper));
+        configurer.defaultCodecs().jacksonJsonDecoder(new JacksonJsonDecoder(jsonMapper));
+        configurer.defaultCodecs().jacksonJsonEncoder(new JacksonJsonEncoder(jsonMapper));
     }
 
     @Bean
@@ -126,41 +128,55 @@ public class WebFluxConfig implements WebFluxConfigurer {
     }
 
     @Bean
-    RouterFunction<ServerResponse> consoleEndpoints() {
-        var consolePredicate = path("/console/**").and(path("/console/assets/**").negate())
-            .and(accept(MediaType.TEXT_HTML))
-            .and(new WebSocketRequestPredicate().negate());
+    RouterFunction<ServerResponse> uiPageEndpoints() {
+        var consolePagePredicate =
+                path("/console/**").and(accept(MediaType.TEXT_HTML)).and(new WebSocketRequestPredicate().negate());
 
-        var ucPredicate = path("/uc/**").and(path("/uc/assets/**").negate())
-            .and(accept(MediaType.TEXT_HTML))
-            .and(new WebSocketRequestPredicate().negate());
+        var ucPagePredicate =
+                path("/uc/**").and(accept(MediaType.TEXT_HTML)).and(new WebSocketRequestPredicate().negate());
 
-        var consoleIndexHtml =
-            applicationContext.getResource(haloProp.getConsole().getLocation() + "index.html");
+        var consolePageHtml = readHtml(applicationContext.getResource("classpath:/ui/console.html"));
 
-        var ucIndexHtml =
-            applicationContext.getResource(haloProp.getUc().getLocation() + "index.html");
+        var ucPageHtml = readHtml(applicationContext.getResource("classpath:/ui/uc.html"));
 
         return RouterFunctions.route()
-            .GET(consolePredicate,
-                request -> ServerResponse.ok()
-                    .cacheControl(CacheControl.noStore())
-                    .bodyValue(consoleIndexHtml)
-            )
-            .GET(ucPredicate,
-                request -> ServerResponse.ok()
-                    .cacheControl(CacheControl.noStore())
-                    .bodyValue(ucIndexHtml)
-            )
-            .build();
+                .GET(consolePagePredicate, request -> renderPage(consolePageHtml, "console"))
+                .GET(ucPagePredicate, request -> renderPage(ucPageHtml, "uc"))
+                .build();
+    }
+
+    private String readHtml(Resource resource) {
+        if (!resource.exists()) {
+            log.warn("UI page resource does not exist: {}", resource);
+            return "";
+        }
+        try {
+            return resource.getContentAsString(StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to read UI page: " + resource, e);
+        }
+    }
+
+    private Mono<ServerResponse> renderPage(String template, String surface) {
+        var uiThemeService = uiThemeServiceProvider.getObject();
+        return uiThemeService
+                .getBootstrap(surface)
+                .onErrorResume(error -> {
+                    log.warn("Failed to resolve UI theme for {}, falling back to defaults.", surface, error);
+                    return Mono.just(uiThemeService.emptyBootstrap(surface));
+                })
+                .map(bootstrap -> uiThemeService.renderIndexHtml(template, bootstrap))
+                .flatMap(html -> ServerResponse.ok()
+                        .contentType(MediaType.TEXT_HTML)
+                        .cacheControl(CacheControl.noStore())
+                        .bodyValue(html));
     }
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        var attachmentsRoot = haloProp.getWorkDir().resolve("attachments");
-        var cacheControl = resourceProperties.getCache()
-            .getCachecontrol()
-            .toHttpCacheControl();
+        var attachmentsRoot = attachmentRootGetter.get();
+        var resourceProperties = webProperties.getResources();
+        var cacheControl = resourceProperties.getCache().getCachecontrol().toHttpCacheControl();
         if (cacheControl == null) {
             cacheControl = CacheControl.empty();
         }
@@ -168,27 +184,17 @@ public class WebFluxConfig implements WebFluxConfigurer {
 
         // Mandatory resource mapping
         var uploadRegistration = registry.addResourceHandler("/upload/**")
-            .addResourceLocations(FILE_URL_PREFIX + attachmentsRoot.resolve("upload") + "/")
-            .setUseLastModified(useLastModified)
-            .setCacheControl(cacheControl);
+                .addResourceLocations(FILE_URL_PREFIX + attachmentsRoot.resolve("upload") + "/")
+                .setUseLastModified(useLastModified)
+                .setCacheControl(cacheControl);
 
-        // For console assets
-        registry.addResourceHandler("/console/assets/**")
-            .addResourceLocations(haloProp.getConsole().getLocation() + "assets/")
-            .setCacheControl(cacheControl)
-            .setUseLastModified(useLastModified)
-            .resourceChain(true)
-            .addResolver(new EncodedResourceResolver())
-            .addResolver(new PathResourceResolver());
-
-        // For uc assets
-        registry.addResourceHandler("/uc/assets/**")
-            .addResourceLocations(haloProp.getUc().getLocation() + "assets/")
-            .setCacheControl(cacheControl)
-            .setUseLastModified(useLastModified)
-            .resourceChain(true)
-            .addResolver(new EncodedResourceResolver())
-            .addResolver(new PathResourceResolver());
+        registry.addResourceHandler("/ui-assets/**")
+                .addResourceLocations("classpath:/ui/ui-assets/")
+                .setCacheControl(cacheControl)
+                .setUseLastModified(useLastModified)
+                .resourceChain(true)
+                .addResolver(new EncodedResourceResolver())
+                .addResolver(new PathResourceResolver());
 
         // Additional resource mappings
         var staticResources = haloProp.getAttachment().getResourceMappings();
@@ -198,56 +204,40 @@ public class WebFluxConfig implements WebFluxConfigurer {
                 registration = uploadRegistration;
             } else {
                 registration = registry.addResourceHandler(staticResource.getPathPattern())
-                    .setCacheControl(cacheControl)
-                    .setUseLastModified(useLastModified);
+                        .setCacheControl(cacheControl)
+                        .setUseLastModified(useLastModified);
             }
             for (String location : staticResource.getLocations()) {
                 var path = attachmentsRoot.resolve(location);
                 checkDirectoryTraversal(attachmentsRoot, path);
                 registration.addResourceLocations(FILE_URL_PREFIX + path + "/");
             }
+            if (registration != uploadRegistration) {
+                applyThumbnailChain(registration);
+            }
         }
+        applyThumbnailChain(uploadRegistration);
 
         var haloStaticPath = haloProp.getWorkDir().resolve("static");
         registry.addResourceHandler("/**")
-            .addResourceLocations(FILE_URL_PREFIX + haloStaticPath + "/")
-            .addResourceLocations(resourceProperties.getStaticLocations())
-            .setCacheControl(cacheControl)
-            .setUseLastModified(useLastModified)
-            .resourceChain(true)
-            .addResolver(new EncodedResourceResolver())
-            .addResolver(new PathResourceResolver());
+                .addResourceLocations(FILE_URL_PREFIX + haloStaticPath + "/")
+                .addResourceLocations(resourceProperties.getStaticLocations())
+                .setCacheControl(cacheControl)
+                .setUseLastModified(useLastModified)
+                .resourceChain(true)
+                .addResolver(new EncodedResourceResolver())
+                .addResolver(new PathResourceResolver());
     }
 
-
-    @ConditionalOnProperty(name = "halo.console.proxy.enabled", havingValue = "true")
-    @Bean
-    @Order(Ordered.HIGHEST_PRECEDENCE + 2)
-    ProxyFilter consoleProxyFilter() {
-        return new ProxyFilter("/console/**", haloProp.getConsole().getProxy());
-    }
-
-
-    /**
-     * Order of this filter is higher than
-     * {@link LocaleChangeWebFilter} to allow change locale in dev
-     * mode.
-     * {@link UserLocaleRequestAttributeWriteFilter} is before {@link LocaleChangeWebFilter} to
-     * obtain the locale
-     */
-    @ConditionalOnProperty(name = "halo.uc.proxy.enabled", havingValue = "true")
-    @Bean
-    @Order(Ordered.HIGHEST_PRECEDENCE + 2)
-    ProxyFilter ucProxyFilter() {
-        return new ProxyFilter("/uc/**", haloProp.getUc().getProxy());
+    private void applyThumbnailChain(ResourceHandlerRegistration registration) {
+        registration.resourceChain(false).addTransformer(new ThumbnailResourceTransformer(localThumbnailService));
     }
 
     /**
      * Create a WebFilterChainProxy for all AdditionalWebFilters.
      *
-     * <p>The reason why the order is -101 is that the current
-     * AdditionalWebFilterChainProxy should be executed before WebFilterChainProxy
-     * and the order of WebFilterChainProxy is -100.
+     * <p>The reason why the order is -101 is that the current AdditionalWebFilterChainProxy should be executed before
+     * WebFilterChainProxy and the order of WebFilterChainProxy is -100.
      *
      * <p>See {@code org.springframework.security.config.annotation.web.reactive
      * .WebFluxSecurityConfiguration#WEB_FILTER_CHAIN_FILTER_ORDER} for more
@@ -271,8 +261,6 @@ public class WebFluxConfig implements WebFluxConfigurer {
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
     UrlHandlerFilter urlHandlerFilter() {
-        return UrlHandlerFilter
-            .trailingSlashHandler("/**").mutateRequest()
-            .build();
+        return UrlHandlerFilter.trailingSlashHandler("/**").mutateRequest().build();
     }
 }

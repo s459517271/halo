@@ -1,9 +1,11 @@
-import { useRoleStore } from "@/stores/role";
-import { hasPermission } from "@/utils/permission";
-import type { MenuGroupType, MenuItemType } from "@halo-dev/console-shared";
+import {
+  utils,
+  type MenuGroupType,
+  type MenuItemType,
+} from "@halo-dev/ui-shared";
 import { useQuery } from "@tanstack/vue-query";
-import { sortBy } from "lodash-es";
-import { ref, watch } from "vue";
+import { sortBy } from "es-toolkit";
+import { markRaw, ref, watch } from "vue";
 import {
   useRouter,
   type RouteRecordNormalized,
@@ -12,10 +14,6 @@ import {
 
 export function useRouteMenuGenerator(menuGroups: MenuGroupType[]) {
   const router = useRouter();
-
-  const roleStore = useRoleStore();
-
-  const { uiPermissions } = roleStore.permissions;
 
   function flattenRoutes(route: RouteRecordNormalized | RouteRecordRaw) {
     let routes: (RouteRecordNormalized | RouteRecordRaw)[] = [route];
@@ -38,7 +36,9 @@ export function useRouteMenuGenerator(menuGroups: MenuGroupType[]) {
     // Check if permissions is a function
     if (typeof meta.permissions === "function") {
       try {
-        return await meta.permissions(uiPermissions);
+        return await meta.permissions(
+          utils.permission.getUserPermissions() || []
+        );
       } catch (e) {
         console.error(
           `Error checking permissions for route ${String(route.name)}:`,
@@ -49,10 +49,12 @@ export function useRouteMenuGenerator(menuGroups: MenuGroupType[]) {
     }
 
     // Default behavior for array of permissions
-    return hasPermission(uiPermissions, meta.permissions as string[], true);
+    return utils.permission.has(meta.permissions as string[], true);
   }
 
   const { data, isLoading: isDataLoading } = useQuery({
+    // Deep structural sharing would clone component definitions and lose markRaw.
+    structuralSharing: false,
     queryKey: ["core:sidebar:menus"],
     queryFn: async () => {
       const allRoutes = router.getRoutes();
@@ -127,8 +129,9 @@ export function useRouteMenuGenerator(menuGroups: MenuGroupType[]) {
             return {
               name: child.meta.menu.name,
               path: child.path,
-              icon: child.meta.menu.icon,
+              icon: child.meta.menu.icon && markRaw(child.meta.menu.icon),
               mobile: child.meta.menu.mobile,
+              manualExpand: child.meta.menu.manualExpand,
             };
           })
           .filter(Boolean) as MenuItemType[];
@@ -137,8 +140,9 @@ export function useRouteMenuGenerator(menuGroups: MenuGroupType[]) {
           group.items?.push({
             name: menu.name,
             path: route.path,
-            icon: menu.icon,
+            icon: menu.icon && markRaw(menu.icon),
             mobile: menu.mobile,
+            manualExpand: menu.manualExpand,
             children: menuChildren,
           });
         } else {
@@ -157,8 +161,9 @@ export function useRouteMenuGenerator(menuGroups: MenuGroupType[]) {
               {
                 name: menu.name,
                 path: route.path,
-                icon: menu.icon,
+                icon: menu.icon && markRaw(menu.icon),
                 mobile: menu.mobile,
+                manualExpand: menu.manualExpand,
                 children: menuChildren,
               },
             ],

@@ -6,7 +6,7 @@ export default function useCommentsFetch(
   queryKey: string,
   page: Ref<number>,
   size: Ref<number>,
-  approved: Ref<boolean | undefined>,
+  approved: Ref<string | undefined>,
   sort: Ref<string | undefined>,
   user: Ref<string | undefined>,
   keyword: Ref<string | undefined>,
@@ -25,7 +25,6 @@ export default function useCommentsFetch(
     ],
     queryFn: async () => {
       const fieldSelectorMap: Record<string, string | boolean | undefined> = {
-        "spec.approved": approved.value,
         "spec.subjectRef": subjectRefKey?.value,
       };
 
@@ -37,12 +36,18 @@ export default function useCommentsFetch(
         })
         .filter(Boolean) as string[];
 
+      const defaultSort = [
+        "metadata.creationTimestamp,desc",
+        "status.lastReplyTime,desc",
+      ];
+
       const { data } = await consoleApiClient.content.comment.listComments({
         fieldSelector,
         page: page.value,
         size: size.value,
-        sort: [sort.value].filter(Boolean) as string[],
+        sort: sort.value ? [sort.value] : defaultSort,
         keyword: keyword.value,
+        approved: approved.value,
         ownerName: user.value,
         ownerKind: user.value ? "User" : undefined,
       });

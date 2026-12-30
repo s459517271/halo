@@ -1,16 +1,8 @@
 package run.halo.app.migration;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 import static run.halo.app.extension.ExtensionUtil.addFinalizers;
 
 import java.io.IOException;
@@ -18,6 +10,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -49,6 +43,9 @@ class BackupReconcilerTest {
         var name = "fake-backup";
         var backup = createPureBackup(name);
         backup.getSpec().setFormat("zip");
+        backup.getMetadata()
+                .setAnnotations(
+                        new HashMap<>(Map.of(Backup.PASSWORD_ANNOTATION, "secret", "example.com/keep", "value")));
         when(client.fetch(Backup.class, name)).thenReturn(Optional.of(backup));
         doNothing().when(client).update(backup);
         when(migrationService.backup(backup)).thenReturn(Mono.fromRunnable(() -> {
@@ -68,6 +65,10 @@ class BackupReconcilerTest {
         assertNotNull(status.getCompletionTimestamp());
         assertEquals("fake-backup-filename", status.getFilename());
         assertEquals(1024L, status.getSize());
+        assertFalse(
+                backup.getMetadata().getAnnotations().containsKey(Backup.PASSWORD_ANNOTATION),
+                "Password annotation should be removed after backup");
+        assertEquals("value", backup.getMetadata().getAnnotations().get("example.com/keep"));
 
         // 1. query
         // 2. pending -> running
@@ -103,6 +104,9 @@ class BackupReconcilerTest {
     void setPhaseToFailedIfPhaseIsRunning() {
         var name = "fake-backup";
         var backup = createPureBackup(name);
+        backup.getMetadata()
+                .setAnnotations(
+                        new HashMap<>(Map.of(Backup.PASSWORD_ANNOTATION, "secret", "example.com/keep", "value")));
         var status = backup.getStatus();
         status.setPhase(Backup.Phase.RUNNING);
 
@@ -115,6 +119,10 @@ class BackupReconcilerTest {
 
         assertEquals(Backup.Phase.FAILED, status.getPhase());
         assertEquals("UnexpectedExit", status.getFailureReason());
+        assertFalse(
+                backup.getMetadata().getAnnotations().containsKey(Backup.PASSWORD_ANNOTATION),
+                "Password annotation should be removed after backup failure");
+        assertEquals("value", backup.getMetadata().getAnnotations().get("example.com/keep"));
         // 1. add finalizer
         // 2. update status
         verify(client, times(2)).fetch(Backup.class, name);
@@ -174,8 +182,7 @@ class BackupReconcilerTest {
         backup.getSpec().setFormat("zip");
         when(client.fetch(Backup.class, name)).thenReturn(Optional.of(backup));
         doNothing().when(client).update(backup);
-        when(migrationService.backup(backup)).thenReturn(
-            Mono.error(Exceptions.propagate(new InterruptedException())));
+        when(migrationService.backup(backup)).thenReturn(Mono.error(Exceptions.propagate(new InterruptedException())));
 
         var result = reconciler.reconcile(new Reconciler.Request(name));
 
@@ -204,7 +211,7 @@ class BackupReconcilerTest {
         when(client.fetch(Backup.class, name)).thenReturn(Optional.of(backup));
         doNothing().when(client).update(backup);
         when(migrationService.backup(backup))
-            .thenReturn(Mono.error(Exceptions.propagate(new IOException("File not found"))));
+                .thenReturn(Mono.error(Exceptions.propagate(new IOException("File not found"))));
 
         var result = reconciler.reconcile(new Reconciler.Request(name));
 
@@ -246,5 +253,4 @@ class BackupReconcilerTest {
         backup.setMetadata(metadata);
         return backup;
     }
-
 }

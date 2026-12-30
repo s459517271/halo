@@ -1,8 +1,4 @@
 <script lang="ts" setup>
-import UserAvatar from "@/components/user-avatar/UserAvatar.vue";
-import { usePluginModuleStore } from "@/stores/plugin";
-import { useUserStore } from "@/stores/user";
-import { usePermission } from "@/utils/permission";
 import type { User } from "@halo-dev/api-client";
 import { consoleApiClient, coreApiClient } from "@halo-dev/api-client";
 import {
@@ -12,33 +8,35 @@ import {
   VDropdown,
   VDropdownDivider,
   VDropdownItem,
+  VLoading,
+  VPageShell,
   VTabbar,
   VTag,
 } from "@halo-dev/components";
-import type { UserTab } from "@halo-dev/console-shared";
+import { stores, utils, type UserTab } from "@halo-dev/ui-shared";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useRouteQuery } from "@vueuse/router";
 import {
   computed,
-  markRaw,
+  defineAsyncComponent,
   onMounted,
   provide,
   ref,
-  toRaw,
+  shallowRef,
   type Ref,
 } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
+import UserAvatar from "@/components/user-avatar/UserAvatar.vue";
+import { usePluginModuleStore } from "@/stores/plugin";
 import GrantPermissionModal from "./components/GrantPermissionModal.vue";
 import UserEditingModal from "./components/UserEditingModal.vue";
 import UserPasswordChangeModal from "./components/UserPasswordChangeModal.vue";
 import { useUserEnableDisable } from "./composables/use-user";
-import DetailTab from "./tabs/Detail.vue";
 
 const queryClient = useQueryClient();
-const { currentUserHasPermission } = usePermission();
 const { t } = useI18n();
-const { currentUser } = useUserStore();
+const { currentUser } = stores.currentUser();
 
 const editingModal = ref(false);
 const passwordChangeModal = ref(false);
@@ -60,11 +58,14 @@ const {
   enabled: computed(() => !!params.name),
 });
 
-const tabs = ref<UserTab[]>([
+const tabs = shallowRef<UserTab[]>([
   {
     id: "detail",
     label: t("core.user.detail.tabs.detail"),
-    component: markRaw(DetailTab),
+    component: defineAsyncComponent({
+      loader: () => import("./tabs/Detail.vue"),
+      loadingComponent: VLoading,
+    }),
     priority: 10,
   },
 ]);
@@ -83,7 +84,9 @@ onMounted(async () => {
 
       const providers = await callbackFunction();
 
-      tabs.value.push(...providers);
+      tabs.value = [...tabs.value, ...providers].sort(
+        (a, b) => a.priority - b.priority
+      );
     } catch (error) {
       console.error(`Error processing plugin module:`, pluginModule, error);
     }
@@ -97,12 +100,10 @@ const activeTab = useRouteQuery<string>("tab", tabs.value[0].id, {
 provide<Ref<string>>("activeTab", activeTab);
 
 const tabbarItems = computed(() => {
-  return toRaw(tabs)
-    .value.sort((a, b) => a.priority - b.priority)
-    .map((tab) => ({
-      id: tab.id,
-      label: tab.label,
-    }));
+  return tabs.value.map((tab) => ({
+    id: tab.id,
+    label: tab.label,
+  }));
 });
 
 const handleDelete = async (user: User) => {
@@ -110,8 +111,6 @@ const handleDelete = async (user: User) => {
     title: t("core.user.operations.delete.title"),
     description: t("core.common.dialog.descriptions.cannot_be_recovered"),
     confirmType: "danger",
-    confirmText: t("core.common.buttons.confirm"),
-    cancelText: t("core.common.buttons.cancel"),
     onConfirm: async () => {
       try {
         await coreApiClient.user.deleteUser({
@@ -160,110 +159,143 @@ const { handleEnableOrDisableUser } = useUserEnableDisable();
     @close="onGrantPermissionModalClose"
   />
 
-  <header class="bg-white">
-    <div class="p-4">
-      <div class="flex items-center justify-between">
-        <div class="flex flex-row items-center gap-5">
-          <div class="group relative h-20 w-20">
-            <UserAvatar :name="user?.user.metadata.name" />
-          </div>
-          <div class="block">
-            <div class="flex items-center gap-2">
-              <h1 class="truncate text-lg font-bold text-gray-900">
-                {{ user?.user.spec.displayName }}
-              </h1>
-              <VTag v-if="user?.user.spec.disabled">
-                {{ $t("core.user.fields.disabled") }}
-              </VTag>
+  <VPageShell bleed>
+    <template #header>
+      <header class="bg-surface">
+        <div class="px-page-inline py-page-block">
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex min-w-0 flex-row items-center gap-5">
+              <div class="group relative h-20 w-20 shrink-0">
+                <UserAvatar
+                  :name="user?.user.metadata.name"
+                  :is-current-user="
+                    user?.user.metadata.name === currentUser?.user.metadata.name
+                  "
+                />
+              </div>
+              <div class="min-w-0">
+                <div class="flex min-w-0 items-center gap-2">
+                  <h1 class="text-foreground truncate text-lg font-bold">
+                    {{ user?.user.spec.displayName }}
+                  </h1>
+                  <VTag v-if="user?.user.spec.disabled" class="shrink-0">
+                    {{ $t("core.user.fields.disabled") }}
+                  </VTag>
+                </div>
+                <span
+                  v-if="!isLoading"
+                  class="text-foreground-secondary block truncate text-sm"
+                >
+                  @{{ user?.user.metadata.name }}
+                </span>
+              </div>
             </div>
-            <span v-if="!isLoading" class="text-sm text-gray-600">
-              @{{ user?.user.metadata.name }}
-            </span>
+            <div class="inline-flex shrink-0 items-center gap-2">
+              <VButton
+                v-if="
+                  currentUser?.user.metadata.name === user?.user.metadata.name
+                "
+                color="primary"
+                @click="handleRouteToUC"
+              >
+                {{ $t("core.user.detail.actions.profile.title") }}
+              </VButton>
+              <VDropdown v-if="utils.permission.has(['system:users:manage'])">
+                <VButton color="neutral">
+                  {{ $t("core.common.buttons.edit") }}
+                </VButton>
+                <template #popper>
+                  <VDropdownItem @click="editingModal = true">
+                    {{ $t("core.user.detail.actions.update_profile.title") }}
+                  </VDropdownItem>
+                  <VDropdownItem
+                    v-permission="['*']"
+                    @click="passwordChangeModal = true"
+                  >
+                    {{ $t("core.user.detail.actions.change_password.title") }}
+                  </VDropdownItem>
+                  <VDropdownItem
+                    v-if="
+                      currentUser?.user.metadata.name !==
+                        user?.user.metadata.name && utils.permission.has(['*'])
+                    "
+                    @click="grantPermissionModal = true"
+                  >
+                    {{ $t("core.user.detail.actions.grant_permission.title") }}
+                  </VDropdownItem>
+                  <VDropdownDivider
+                    v-if="
+                      currentUser?.user.metadata.name !==
+                      user?.user.metadata.name
+                    "
+                  />
+                  <VDropdownItem
+                    v-if="
+                      !!user &&
+                      currentUser?.user.metadata.name !==
+                        user?.user.metadata.name &&
+                      utils.permission.has(['*'])
+                    "
+                    type="danger"
+                    @click="
+                      handleEnableOrDisableUser({
+                        name: user.user.metadata.name,
+                        operation: user.user.spec.disabled
+                          ? 'enable'
+                          : 'disable',
+                        onSuccess: () => {
+                          queryClient.invalidateQueries({
+                            queryKey: ['user-detail'],
+                          });
+                        },
+                      })
+                    "
+                  >
+                    {{
+                      user.user.spec.disabled
+                        ? $t("core.user.operations.enable.title")
+                        : $t("core.user.operations.disable.title")
+                    }}
+                  </VDropdownItem>
+                  <VDropdownItem
+                    v-if="
+                      user &&
+                      currentUser?.user.metadata.name !==
+                        user?.user.metadata.name &&
+                      utils.permission.has(['*'])
+                    "
+                    type="danger"
+                    @click="handleDelete(user.user)"
+                  >
+                    {{ $t("core.common.buttons.delete") }}
+                  </VDropdownItem>
+                </template>
+              </VDropdown>
+            </div>
           </div>
         </div>
-        <div class="inline-flex items-center gap-2">
-          <VButton
-            v-if="currentUser?.metadata.name === user?.user.metadata.name"
-            type="primary"
-            @click="handleRouteToUC"
-          >
-            {{ $t("core.user.detail.actions.profile.title") }}
-          </VButton>
-          <VDropdown v-if="currentUserHasPermission(['system:users:manage'])">
-            <VButton type="default">
-              {{ $t("core.common.buttons.edit") }}
-            </VButton>
-            <template #popper>
-              <VDropdownItem @click="editingModal = true">
-                {{ $t("core.user.detail.actions.update_profile.title") }}
-              </VDropdownItem>
-              <VDropdownItem @click="passwordChangeModal = true">
-                {{ $t("core.user.detail.actions.change_password.title") }}
-              </VDropdownItem>
-              <VDropdownItem
-                v-if="currentUser?.metadata.name !== user?.user.metadata.name"
-                @click="grantPermissionModal = true"
-              >
-                {{ $t("core.user.detail.actions.grant_permission.title") }}
-              </VDropdownItem>
-              <VDropdownDivider
-                v-if="currentUser?.metadata.name !== user?.user.metadata.name"
-              />
-              <VDropdownItem
-                v-if="
-                  !!user &&
-                  currentUser?.metadata.name !== user?.user.metadata.name
-                "
-                type="danger"
-                @click="
-                  handleEnableOrDisableUser({
-                    name: user.user.metadata.name,
-                    operation: user.user.spec.disabled ? 'enable' : 'disable',
-                    onSuccess: () => {
-                      queryClient.invalidateQueries({
-                        queryKey: ['user-detail'],
-                      });
-                    },
-                  })
-                "
-              >
-                {{
-                  user.user.spec.disabled
-                    ? $t("core.user.operations.enable.title")
-                    : $t("core.user.operations.disable.title")
-                }}
-              </VDropdownItem>
-              <VDropdownItem
-                v-if="
-                  user &&
-                  currentUser?.metadata.name !== user?.user.metadata.name
-                "
-                type="danger"
-                @click="handleDelete(user.user)"
-              >
-                {{ $t("core.common.buttons.delete") }}
-              </VDropdownItem>
-            </template>
-          </VDropdown>
+      </header>
+    </template>
+
+    <section>
+      <div class="px-page-inline py-page-block">
+        <VTabbar
+          v-model:active-id="activeTab"
+          :items="tabbarItems"
+          class="w-full"
+          variant="outline"
+        ></VTabbar>
+
+        <div class="mt-2">
+          <template v-for="tab in tabs" :key="tab.id">
+            <component
+              :is="tab.component"
+              v-if="activeTab === tab.id"
+              :user="user"
+            />
+          </template>
         </div>
       </div>
-    </div>
-  </header>
-  <section class="bg-white p-4">
-    <VTabbar
-      v-model:active-id="activeTab"
-      :items="tabbarItems"
-      class="w-full"
-      type="outline"
-    ></VTabbar>
-    <div class="mt-2">
-      <template v-for="tab in tabs" :key="tab.id">
-        <component
-          :is="tab.component"
-          v-if="activeTab === tab.id"
-          :user="user"
-        />
-      </template>
-    </div>
-  </section>
+    </section>
+  </VPageShell>
 </template>

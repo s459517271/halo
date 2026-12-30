@@ -1,68 +1,146 @@
-> 欢迎你参与 Halo 的开发，下面是参与代码贡献的指南，以供参考。
+# Contributing Guide
 
-### 代码贡献步骤
+Thank you for your interest in contributing to Halo. As a contributor, you should agree that:
 
-#### 0. 提交 issue
+a. The producer can adjust the open-source agreement to be more strict or relaxed as deemed necessary. b. Your contributed code may be used for commercial purposes, including but not limited to its cloud business operations.
 
-任何新功能或者功能改进建议都先提交 issue 讨论一下再进行开发，bug 修复可以直接提交 pull request。
+Pull requests to this repository are restricted to project maintainers. We are not accepting pull requests from external contributors at this time. Bug reports, feature proposals, and discussions are still welcome.
 
-#### 1. Fork 此仓库
+This document explains how to share feedback and the development workflow for maintainers, including code, tests, and documentation updates.
 
-点击右上角的 `fork` 按钮即可。
+## Before You Start
 
-#### 2. Clone 仓库到本地
+- For bugs, new features, or major behavior changes, please open an issue with reproduction steps or a clear description of the proposal.
+- Opening an issue does not grant permission to submit a pull request; PR creation remains restricted to maintainers.
+- If your report is not about the core project itself (for example, deployment questions), please use Discussions instead of Issues.
 
-```bash
-git clone https://github.com/{YOUR_USERNAME}/halo
+## Development Environment
 
-git submodule init
+This repository mainly contains:
 
-git submodule update
-```
+- Backend and platform modules built with Gradle.
+- Frontend code in `ui`, managed with `pnpm` workspaces.
 
-#### 3. 创建新的开发分支
+### Prerequisites
 
-```bash
-git checkout -b {BRANCH_NAME}
-```
+- Git
+- JDK (version compatible with the project build)
+- Node.js and `pnpm` (see `ui/package.json` for the current package manager)
 
-#### 4. 提交代码
+## Maintainer Development Workflow
 
-```bash
-git push origin {BRANCH_NAME}
-```
+The following pull request workflow is for project maintainers.
 
-#### 5. 提交 pull request
+### 1. Fork and Clone
 
-回到自己的仓库页面，选择 `New pull request` 按钮，创建 `Pull request` 到原仓库的 `main` 分支。
-
-然后等待我们 Review 即可，如有 `Change Request`，再本地修改之后再次提交即可。
-
-#### 6. 更新主仓库代码到自己的仓库
+Fork this repository, then clone your fork:
 
 ```bash
-git remote add upstream git@github.com:halo-dev/halo.git
-
-git pull upstream main
-
-git push
+git clone https://github.com/{YOUR_USERNAME}/{REPOSITORY}.git
+cd {REPOSITORY}
 ```
 
-### E2E
-
-Please consider adding some [e2e test cases](e2e/README.md) to make sure the APIs work as expected.
-
-### 开发规范
-
-请参考 [https://docs.halo.run/developer-guide/core/code-style](https://docs.halo.run/developer-guide/core/code-style)，请确保所有代码格式化之后再提交。
-
-### Usage of Cherry Pick Script
-
-We can use the cherry pick script to cherry-pick commits in pull request as follows:
+### 2. Add Upstream Remote
 
 ```bash
-GITHUB_USER={your_github_user} hack/cherry_pick_pull.sh upstream/{target_branch} {pull_request_number}
+git remote add upstream https://github.com/halo-dev/halo.git
+git fetch upstream
 ```
 
-> This script is from <https://github.com/kubernetes/kubernetes/blob/master/hack/cherry_pick_pull.sh>.
+### 3. Create a Branch
 
+Use a focused branch name that reflects your change:
+
+```bash
+git checkout -b feat/short-description
+```
+
+### 4. Implement and Validate
+
+Run relevant checks before opening a PR.
+
+Backend and general checks (including Spotless):
+
+```bash
+./gradlew spotlessApply
+./gradlew spotlessCheck
+./gradlew clean check
+```
+
+Install the pre-push hook once to run Spotless checks automatically before `git push`:
+
+```bash
+./gradlew spotlessInstallGitPrePushHook
+```
+
+If `spotlessCheck` fails, run `./gradlew spotlessApply`, review the formatting changes, and re-run checks.
+
+Frontend checks (in `ui`):
+
+```bash
+cd ui
+pnpm install
+pnpm lint
+pnpm typecheck
+pnpm test:unit
+```
+
+### 5. Commit and Push
+
+```bash
+git push origin <your-branch>
+```
+
+### 6. Open a Pull Request
+
+Open a PR from your branch to `main` and fill out the PR template carefully:
+
+- Describe what changed and why.
+- Link related issues (for example, `Fixes #123`).
+- Add release note content or `NONE` when no user-facing change is introduced.
+- Add proper `/kind` labels as requested in the template.
+
+## AI-Assisted Contribution Policy
+
+We encourage the use of AI Agents to assist with code generation, refactoring, and design exploration. AI-assisted development is a powerful tool that can improve productivity and code quality when used responsibly.
+
+However, **you are personally responsible for every line of code you submit**. AI-generated code must be treated as a draft that requires your thorough review and understanding.
+
+If you used AI tools, please follow these rules:
+
+- Review all AI-generated content before submission.
+- Verify correctness, security, performance, and maintainability.
+- Ensure generated code follows project conventions and architecture.
+- Remove low-quality or redundant generated code.
+- Mention AI assistance in your PR description when AI materially contributed to the final changes.
+
+In short: AI assistance is allowed, but unreviewed AI output is not acceptable.
+
+## Testing Expectations
+
+- Add or update tests whenever you change behavior.
+
+## Coding Standards
+
+- Follow the project coding style guide: <https://docs.halo.run/developer-guide/core/code-style>
+- Keep changes focused and avoid unrelated refactors in the same PR.
+- Run `./gradlew spotlessApply` before pushing changes outside `ui`.
+- Spotless does not format files under `ui`; continue to run frontend lint/typecheck/test commands there.
+
+## Keep Your Fork Updated
+
+Before starting new work, sync your branch with upstream:
+
+```bash
+git fetch upstream
+git checkout main
+git merge upstream/main
+git push origin main
+```
+
+## Need Help?
+
+- Open an issue for confirmed bugs and feature proposals.
+- Use Discussions for general questions and usage/deployment topics.
+
+Thanks again for helping improve Halo.

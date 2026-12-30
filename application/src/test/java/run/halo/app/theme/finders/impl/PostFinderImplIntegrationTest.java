@@ -2,7 +2,9 @@ package run.halo.app.theme.finders.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Map;
@@ -68,23 +70,23 @@ class PostFinderImplIntegrationTest {
             <span th:text="${postFinder.list({})}"></span>
             """));
 
-        when(postPublicQueryService.list(any(), any()))
-            .thenReturn(Mono.just(ListResult.emptyResult()));
+        when(postPublicQueryService.list(any(), any())).thenReturn(Mono.just(ListResult.emptyResult()));
 
         var result = templateEngine.process("post", context);
-        assertThat(result).isEqualToIgnoringWhitespace(
-            "<span>ListResult(page=0, size=0, total=0, items=[])</span>");
+        assertThat(result).isEqualToIgnoringWhitespace("<span>ListResult(page=0, size=0, total=0, items=[])</span>");
 
         when(templateResourceComputer.compute(eq("post"))).thenReturn(new StringTemplateResource("""
             <span
               th:each="post : ${postFinder.list({page: 1, size: 10, tagName: 'fake-tag',
-               ownerName: 'fake-owner', sort: {'spec.publishTime,desc',
+               ownerName: 'fake-owner', pinned: true, sort: {'spec.publishTime,desc',
                 'metadata.creationTimestamp,asc'}})}"
             >
             </span>
             """));
         result = templateEngine.process("post", context);
         assertThat(result).isEqualToIgnoringWhitespace("");
+        verify(postPublicQueryService)
+                .list(argThat(options -> options.toCondition().toString().contains("spec.pinned = true")), any());
     }
 
     static class TestTemplateResolver extends StringTemplateResolver {
@@ -95,9 +97,11 @@ class PostFinderImplIntegrationTest {
         }
 
         @Override
-        protected ITemplateResource computeTemplateResource(IEngineConfiguration configuration,
-            String ownerTemplate, String template,
-            Map<String, Object> templateResolutionAttributes) {
+        protected ITemplateResource computeTemplateResource(
+                IEngineConfiguration configuration,
+                String ownerTemplate,
+                String template,
+                Map<String, Object> templateResolutionAttributes) {
             return templateResourceComputer.compute(template);
         }
     }

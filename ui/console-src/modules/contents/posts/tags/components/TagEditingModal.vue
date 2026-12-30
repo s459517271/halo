@@ -1,8 +1,4 @@
 <script lang="ts" setup>
-import SubmitButton from "@/components/button/SubmitButton.vue";
-import AnnotationsForm from "@/components/form/AnnotationsForm.vue";
-import { setFocus } from "@/formkit/utils/focus";
-import { FormType } from "@/types/slug";
 import useSlugify from "@console/composables/use-slugify";
 import { reset, submitForm, type FormKitNode } from "@formkit/core";
 import type { Tag } from "@halo-dev/api-client";
@@ -16,9 +12,13 @@ import {
   VModal,
   VSpace,
 } from "@halo-dev/components";
-import { cloneDeep } from "lodash-es";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { FormType } from "@halo-dev/ui-shared";
+import { cloneDeep } from "es-toolkit";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import SubmitButton from "@/components/button/SubmitButton.vue";
+import type AnnotationsForm from "@/components/form/AnnotationsForm.vue";
+import { setFocus } from "@/formkit/utils/focus";
 
 const props = withDefaults(
   defineProps<{
@@ -41,7 +41,7 @@ const formState = ref<Tag>({
   spec: {
     displayName: "",
     slug: "",
-    color: "#ffffff",
+    description: "",
     cover: "",
   },
   apiVersion: "content.halo.run/v1alpha1",
@@ -69,8 +69,7 @@ const modalTitle = computed(() => {
 const annotationsFormRef = ref<InstanceType<typeof AnnotationsForm>>();
 
 const handleSaveTag = async () => {
-  annotationsFormRef.value?.handleSubmit();
-  await nextTick();
+  await annotationsFormRef.value?.handleSubmit();
 
   const { customAnnotations, annotations, customFormInvalid, specFormInvalid } =
     annotationsFormRef.value || {};
@@ -162,20 +161,44 @@ async function slugUniqueValidation(node: FormKitNode) {
 
   const { data: tagsWithSameSlug } = await coreApiClient.content.tag.listTag({
     fieldSelector,
+    page: 1,
+    size: 1,
   });
 
   return !tagsWithSameSlug.total;
 }
 </script>
 <template>
-  <VModal ref="modal" :title="modalTitle" :width="700" @close="emit('close')">
+  <VModal
+    ref="modal"
+    :title="modalTitle"
+    :width="700"
+    :centered="false"
+    @close="emit('close')"
+  >
     <template #actions>
-      <span @click="emit('previous')">
-        <IconArrowLeft />
-      </span>
-      <span @click="emit('next')">
-        <IconArrowRight />
-      </span>
+      <VButton
+        :label="$t('core.common.buttons.previous')"
+        variant="ghost"
+        shape="circle"
+        size="sm"
+        @click="emit('previous')"
+      >
+        <template #icon>
+          <IconArrowLeft />
+        </template>
+      </VButton>
+      <VButton
+        :label="$t('core.common.buttons.next')"
+        variant="ghost"
+        shape="circle"
+        size="sm"
+        @click="emit('next')"
+      >
+        <template #icon>
+          <IconArrowRight />
+        </template>
+      </VButton>
     </template>
 
     <FormKit
@@ -186,15 +209,17 @@ async function slugUniqueValidation(node: FormKitNode) {
       @submit="handleSaveTag"
     >
       <div>
-        <div class="md:grid md:grid-cols-4 md:gap-6">
+        <div class="md:grid! md:grid-cols-4 md:gap-6">
           <div class="md:col-span-1">
             <div class="sticky top-0">
-              <span class="text-base font-medium text-gray-900">
+              <span class="text-foreground text-base font-medium">
                 {{ $t("core.post_tag.editing_modal.groups.general") }}
               </span>
             </div>
           </div>
-          <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+          <div
+            class="formkit-stack divide-border mt-5 divide-y md:col-span-3 md:mt-0!"
+          >
             <FormKit
               id="displayNameInput"
               v-model="formState.spec.displayName"
@@ -220,19 +245,20 @@ async function slugUniqueValidation(node: FormKitNode) {
               }"
             >
               <template #suffix>
-                <div
-                  v-tooltip="
+                <VButton
+                  :label="
                     $t(
                       'core.post_tag.editing_modal.fields.slug.refresh_message'
                     )
                   "
-                  class="group flex h-full cursor-pointer items-center border-l px-3 transition-all hover:bg-gray-100"
+                  class="mr-[3px]"
+                  size="xs"
                   @click="handleGenerateSlug(true)"
                 >
-                  <IconRefreshLine
-                    class="h-4 w-4 text-gray-500 group-hover:text-gray-700"
-                  />
-                </div>
+                  <template #icon>
+                    <IconRefreshLine />
+                  </template>
+                </VButton>
               </template>
             </FormKit>
             <FormKit
@@ -252,28 +278,41 @@ async function slugUniqueValidation(node: FormKitNode) {
               :accepts="['image/*']"
               validation="length:0,1024"
             ></FormKit>
+            <FormKit
+              v-model="formState.spec.description"
+              name="description"
+              :help="$t('core.post_tag.editing_modal.fields.description.help')"
+              :label="
+                $t('core.post_tag.editing_modal.fields.description.label')
+              "
+              type="textarea"
+              auto-height
+              :max-auto-height="200"
+              validation="length:0,200"
+            ></FormKit>
           </div>
         </div>
       </div>
     </FormKit>
 
     <div class="py-5">
-      <div class="border-t border-gray-200"></div>
+      <div class="border-border border-t"></div>
     </div>
 
-    <div class="md:grid md:grid-cols-4 md:gap-6">
+    <div class="md:grid! md:grid-cols-4 md:gap-6">
       <div class="md:col-span-1">
         <div class="sticky top-0">
-          <span class="text-base font-medium text-gray-900">
+          <span class="text-foreground text-base font-medium">
             {{ $t("core.post_tag.editing_modal.groups.annotations") }}
           </span>
         </div>
       </div>
-      <div class="mt-5 divide-y divide-gray-100 md:col-span-3 md:mt-0">
+      <div class="divide-border mt-5 divide-y md:col-span-3 md:mt-0!">
         <AnnotationsForm
           :key="formState.metadata.name"
           ref="annotationsFormRef"
           :value="formState.metadata.annotations"
+          :form-data="formState"
           kind="Tag"
           group="content.halo.run"
         />
@@ -286,7 +325,7 @@ async function slugUniqueValidation(node: FormKitNode) {
           <SubmitButton
             :loading="saving && !keepAddingSubmit"
             :disabled="saving && keepAddingSubmit"
-            type="secondary"
+            color="primary"
             :text="$t('core.common.buttons.submit')"
             @submit="handleSubmit"
           >
@@ -301,7 +340,7 @@ async function slugUniqueValidation(node: FormKitNode) {
           </VButton>
         </VSpace>
         <VButton @click="modal?.close()">
-          {{ $t("core.common.buttons.cancel_and_shortcut") }}
+          {{ $t("core.common.buttons.cancel") }}
         </VButton>
       </div>
     </template>

@@ -2,9 +2,7 @@ package run.halo.app.infra;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -16,7 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.boot.autoconfigure.web.reactive.WebFluxProperties;
+import org.springframework.boot.webflux.autoconfigure.WebFluxProperties;
 import org.springframework.http.HttpRequest;
 import reactor.core.publisher.Mono;
 import run.halo.app.infra.properties.HaloProperties;
@@ -31,7 +29,7 @@ class SystemConfigFirstExternalUrlSupplierTest {
     WebFluxProperties webFluxProperties;
 
     @Mock
-    SystemConfigurableEnvironmentFetcher systemConfigFetcher;
+    SystemConfigFetcher systemConfigFetcher;
 
     @InjectMocks
     SystemConfigFirstExternalUrlSupplier externalUrl;
@@ -71,7 +69,6 @@ class SystemConfigFirstExternalUrlSupplierTest {
 
             assertEquals(URI.create("https://halo.run/fake"), externalUrl.get());
         }
-
 
         @Test
         void getURIWhenUsingRelativePermalink() throws MalformedURLException {
@@ -131,6 +128,30 @@ class SystemConfigFirstExternalUrlSupplierTest {
             assertNull(externalUrl.getRaw());
         }
 
+        @Test
+        void shouldConvertHostToAsciiWhenExternalUrlContainsIDN() throws MalformedURLException {
+            var fakeUri = URI.create("https://abcd.中国");
+            when(haloProperties.getExternalUrl()).thenReturn(fakeUri.toURL());
+            when(haloProperties.isUseAbsolutePermalink()).thenReturn(true);
+
+            var expectedUri = URI.create("https://abcd.xn--fiqs8s");
+            assertEquals(expectedUri.toURL(), externalUrl.getRaw());
+            assertEquals(expectedUri, externalUrl.get());
+
+            var mockRequest = mock(HttpRequest.class);
+            assertEquals(expectedUri.toURL(), externalUrl.getURL(mockRequest));
+        }
+
+        @Test
+        void shouldKeepOriginalUrlWhenNormalizedUrlCannotBeParsed() throws MalformedURLException {
+            var fakeUrl = new URL("https://abcd.中国/path with space");
+            when(haloProperties.getExternalUrl()).thenReturn(fakeUrl);
+
+            assertEquals(fakeUrl, externalUrl.getRaw());
+
+            var mockRequest = mock(HttpRequest.class);
+            assertEquals(fakeUrl, externalUrl.getURL(mockRequest));
+        }
     }
 
     @Nested
@@ -147,8 +168,7 @@ class SystemConfigFirstExternalUrlSupplierTest {
             assertEquals(URI.create("https://www.halo.run"), externalUrl.get());
 
             var mockRequest = mock(HttpRequest.class);
-            assertEquals(URI.create("https://www.halo.run").toURL(),
-                externalUrl.getURL(mockRequest));
+            assertEquals(URI.create("https://www.halo.run").toURL(), externalUrl.getURL(mockRequest));
         }
 
         @Test
@@ -163,10 +183,23 @@ class SystemConfigFirstExternalUrlSupplierTest {
             assertEquals(URI.create("https://www.halo.run").toURL(), externalUrl.getRaw());
             assertEquals(URI.create("/fake"), externalUrl.get());
             var mockRequest = mock(HttpRequest.class);
-            assertEquals(URI.create("https://www.halo.run").toURL(),
-                externalUrl.getURL(mockRequest));
+            assertEquals(URI.create("https://www.halo.run").toURL(), externalUrl.getURL(mockRequest));
         }
 
-    }
+        @Test
+        void shouldConvertHostToAsciiWhenExternalUrlContainsIDN() throws MalformedURLException {
+            var basic = new SystemSetting.Basic();
+            basic.setExternalUrl("https://abcd.中国");
+            when(systemConfigFetcher.getBasic()).thenReturn(Mono.just(basic));
+            when(haloProperties.isUseAbsolutePermalink()).thenReturn(true);
+            externalUrl.onExtensionInitialized(null);
 
+            var expectedUri = URI.create("https://abcd.xn--fiqs8s");
+            assertEquals(expectedUri.toURL(), externalUrl.getRaw());
+            assertEquals(expectedUri, externalUrl.get());
+
+            var mockRequest = mock(HttpRequest.class);
+            assertEquals(expectedUri.toURL(), externalUrl.getURL(mockRequest));
+        }
+    }
 }

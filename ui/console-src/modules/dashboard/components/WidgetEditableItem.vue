@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { usePermission } from "@/utils/permission";
 import { IconCloseCircle, IconSettings } from "@halo-dev/components";
-import type {
-  DashboardWidget,
-  DashboardWidgetDefinition,
-} from "@halo-dev/console-shared";
+import {
+  utils,
+  type DashboardWidget,
+  type DashboardWidgetDefinition,
+} from "@halo-dev/ui-shared";
 import { computed, inject, ref, type ComputedRef } from "vue";
 import ActionButton from "./ActionButton.vue";
 import WidgetConfigFormModal from "./WidgetConfigFormModal.vue";
@@ -17,8 +17,6 @@ const emit = defineEmits<{
   (e: "remove"): void;
   (e: "update", item: DashboardWidget): void;
 }>();
-
-const { currentUserHasPermission } = usePermission();
 
 const availableWidgetDefinitions = inject<
   ComputedRef<DashboardWidgetDefinition[]>
@@ -42,7 +40,7 @@ function handleSaveConfig(config: Record<string, unknown>) {
 </script>
 <template>
   <grid-item
-    v-if="currentUserHasPermission(item.permissions)"
+    v-if="utils.permission.has(item.permissions || [])"
     :key="item.i"
     class="group/grid-item"
     :h="item.h"
@@ -62,16 +60,21 @@ function handleSaveConfig(config: Record<string, unknown>) {
       @update:config="handleSaveConfig"
     />
     <div
-      class="absolute right-0 top-0 z-[100] hidden h-8 items-center overflow-hidden rounded-tr-lg bg-gray-100 group-hover/grid-item:inline-flex"
+      class="bg-surface-muted pointer-events-none absolute top-0 right-0 z-[100] inline-flex h-8 items-center overflow-hidden rounded-tr-lg opacity-0 transition-opacity group-hover/grid-item:pointer-events-auto group-hover/grid-item:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
     >
       <ActionButton
         v-if="widgetDefinition?.configFormKitSchema"
-        class="bg-black"
+        class="bg-inverse"
+        :aria-label="$t('core.dashboard_designer.config_modal.title')"
         @click="configModalVisible = true"
       >
         <IconSettings />
       </ActionButton>
-      <ActionButton class="bg-red-500" @click="emit('remove')">
+      <ActionButton
+        class="bg-danger"
+        :aria-label="$t('core.common.buttons.remove')"
+        @click="emit('remove')"
+      >
         <IconCloseCircle />
       </ActionButton>
     </div>

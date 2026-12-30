@@ -1,18 +1,32 @@
 <script lang="ts" setup>
-import StickyBlock from "@/components/sticky-block/StickyBlock.vue";
+import { useUnsavedChangesGuard } from "@console/composables/use-unsaved-changes-guard";
 import type { FormKitSchemaCondition, FormKitSchemaNode } from "@formkit/core";
 import type { Plugin, Setting } from "@halo-dev/api-client";
 import { consoleApiClient } from "@halo-dev/api-client";
 import { Toast, VButton } from "@halo-dev/components";
+import { events } from "@halo-dev/ui-shared";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { cloneDeep, set } from "lodash-es";
+import { cloneDeep } from "es-toolkit";
+import { set } from "es-toolkit/compat";
 import { computed, inject, ref, toRaw, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute } from "vue-router";
+import BackToTop from "@/components/back-to-top/BackToTop.vue";
+import StickyBlock from "@/components/sticky-block/StickyBlock.vue";
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
+const route = useRoute();
 
-const group = inject<Ref<string>>("activeTab", ref("basic"));
+const injectedActiveTab = inject<Ref<string>>("activeTab", ref("basic"));
+const group = computed(() => {
+  const tab = route.query.tab;
+  if (Array.isArray(tab)) {
+    return tab[0] || injectedActiveTab.value || "basic";
+  }
+  return tab || injectedActiveTab.value || "basic";
+});
+const formId = computed(() => `plugin-setting-form-${group.value}`);
 const plugin = inject<Ref<Plugin | undefined>>("plugin");
 const setting = inject<Ref<Setting | undefined>>("setting", ref());
 const saving = ref(false);
@@ -35,6 +49,8 @@ const { data: configMapData } = useQuery({
 const currentConfigMapGroupData = computed(() => {
   return configMapData.value?.[group.value];
 });
+
+const { markSaved } = useUnsavedChangesGuard(formId);
 
 const formSchema = computed(() => {
   if (!setting.value) {
@@ -59,20 +75,28 @@ const handleSaveConfigMap = async (data: object) => {
     name: plugin.value.metadata.name,
     body: set(cloneDeep(configMapData.value) || {}, group.value, data),
   });
+  markSaved(data);
 
   Toast.success(t("core.common.toast.save_success"));
 
   queryClient.invalidateQueries({ queryKey: ["core:plugin:configMap:data"] });
 
   saving.value = false;
+
+  // Push a custom event to notify other components to refresh data
+  events.emit("core:plugin:configMap:updated", {
+    pluginName: plugin.value.metadata.name,
+    group: group.value,
+  });
 };
 </script>
 <template>
-  <div class="rounded-b-base bg-white p-4">
+  <div class="rounded-b-base bg-surface p-4">
     <div>
       <FormKit
         v-if="group && formSchema && currentConfigMapGroupData"
-        :id="group"
+        :id="formId"
+        :key="group"
         :value="currentConfigMapGroupData"
         :name="group"
         :preserve="true"
@@ -88,16 +112,18 @@ const handleSaveConfigMap = async (data: object) => {
 
     <StickyBlock
       v-permission="['system:plugins:manage']"
-      class="-mx-4 -mb-4 rounded-b-base rounded-t-lg bg-white p-4 pt-5"
+      class="rounded-b-base bg-surface -mx-4 -mb-4 rounded-t-lg p-4 pt-5"
       position="bottom"
     >
       <VButton
         :loading="saving"
-        type="secondary"
-        @click="$formkit.submit(group || '')"
+        color="primary"
+        @click="$formkit.submit(formId)"
       >
         {{ $t("core.common.buttons.save") }}
       </VButton>
     </StickyBlock>
+
+    <BackToTop />
   </div>
 </template>

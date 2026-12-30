@@ -1,56 +1,33 @@
 <script lang="ts" setup>
-import type {
-  NodeDragEventData,
-  NodeTouchEventData,
-} from "@formkit/drag-and-drop";
 import { useDragAndDrop } from "@formkit/drag-and-drop/vue";
 import { watch } from "vue";
 import MultipleOverflowItem from "./MultipleOverflowItem.vue";
 import MultipleSelectItem from "./MultipleSelectItem.vue";
+import type { SelectOption } from "./types";
 
 const props = defineProps<{
-  selectedOptions: Array<{
-    label: string;
-    value: string;
-  }>;
+  selectedOptions: SelectOption[];
   sortable: boolean;
 }>();
 
 const emit = defineEmits<{
-  (
-    event: "deleteItem",
-    index: number,
-    option?: {
-      label: string;
-      value: string;
-    }
-  ): void;
-  (event: "sort", value: Array<{ label: string; value: string }>): void;
+  (event: "deleteItem", index: number, option?: SelectOption): void;
+  (event: "sort", value: SelectOption[]): void;
 }>();
 
-const [parent, options] = useDragAndDrop<{
-  label: string;
-  value: string;
-}>(props.selectedOptions, {
+const [parent, options] = useDragAndDrop<SelectOption>(props.selectedOptions, {
   disabled: !props.sortable,
   sortable: true,
-  handleEnd: (
-    data:
-      | NodeDragEventData<{
-          label: string;
-          value: string;
-        }>
-      | NodeTouchEventData<{
-          label: string;
-          value: string;
-        }>
-  ) => {
-    const nodeData = data.targetData.node.data;
+  onDragend: ({ draggedNode, values }) => {
+    const nodeData = draggedNode.data;
     const dragBeforeIndex = props.selectedOptions.findIndex(
       (option) => option.value === nodeData.value.value
     );
-    if (dragBeforeIndex != nodeData.index) {
-      emit("sort", options.value);
+    const dragAfterIndex = values.findIndex(
+      (option) => option.value === nodeData.value.value
+    );
+    if (dragBeforeIndex != dragAfterIndex) {
+      emit("sort", values);
     }
   },
 });
@@ -75,7 +52,7 @@ watch(
       >
         <span
           tabindex="-1"
-          class="select-item mr-1 inline-block cursor-default overflow-hidden truncate whitespace-pre"
+          class="select-item mr-1 inline-block cursor-default truncate overflow-hidden whitespace-pre"
         >
           {{ option.label }}
         </span>

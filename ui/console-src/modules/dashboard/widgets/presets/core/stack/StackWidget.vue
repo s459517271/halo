@@ -2,9 +2,9 @@
 import WidgetCard from "@console/modules/dashboard/components/WidgetCard.vue";
 import { IconSettings, VButton } from "@halo-dev/components";
 import { nextTick, onMounted, onUnmounted, ref } from "vue";
-import StackWidgetConfigModal from "./StackWidgetConfigModal.vue";
 import IndexIndicator from "./components/IndexIndicator.vue";
 import WidgetViewItem from "./components/WidgetViewItem.vue";
+import StackWidgetConfigModal from "./StackWidgetConfigModal.vue";
 import type { StackWidgetConfig } from "./types";
 
 const props = defineProps<{
@@ -34,7 +34,7 @@ function handleNavigate(direction: -1 | 1) {
 }
 
 // auto play
-const autoPlayInterval = ref<NodeJS.Timeout | null>(null);
+const autoPlayInterval = ref<ReturnType<typeof setInterval> | null>(null);
 
 function startAutoPlay() {
   if (!props.config.auto_play || configVisible.value) {
@@ -93,23 +93,30 @@ async function handleSave(config: StackWidgetConfig) {
   </WidgetCard>
   <div
     v-else
-    class="group/stack-item relative h-full w-full overflow-hidden rounded-lg bg-white"
+    class="group/stack-item bg-surface ring-border relative h-full w-full overflow-hidden rounded-lg shadow-xs ring-1"
     @mouseenter="stopAutoPlay"
     @mouseleave="startAutoPlay"
   >
     <div
       v-if="editMode || previewMode"
-      class="absolute inset-0 z-10 flex h-10 flex-none items-center justify-between rounded-t-lg border-b border-[#eaecf0] bg-white px-4"
+      class="border-border bg-surface absolute inset-0 z-10 flex h-10 flex-none items-center justify-between rounded-t-lg border-b px-4"
     >
       <div class="inline-flex items-center gap-2">
         <div class="flex-1 shrink text-base font-medium">
           {{ $t("core.dashboard.widgets.presets.stack.title") }}
         </div>
-        <IconSettings
+        <VButton
           v-if="editMode"
-          class="cursor-pointer hover:text-gray-600"
+          size="xs"
+          variant="ghost"
+          shape="circle"
+          :label="$t('core.dashboard.widgets.presets.stack.config_modal.title')"
           @click="configVisible = true"
-        />
+        >
+          <template #icon>
+            <IconSettings />
+          </template>
+        </VButton>
       </div>
     </div>
 
@@ -123,7 +130,7 @@ async function handleSave(config: StackWidgetConfig) {
     </TransitionGroup>
 
     <div
-      class="absolute bottom-2 left-0 right-0 z-10 flex justify-center opacity-0 transition-all duration-200 group-hover/stack-item:opacity-100"
+      class="absolute right-0 bottom-2 left-0 z-10 flex justify-center opacity-0 transition-all duration-200 group-hover/stack-item:opacity-100 focus-within:opacity-100"
     >
       <IndexIndicator
         :index="index"

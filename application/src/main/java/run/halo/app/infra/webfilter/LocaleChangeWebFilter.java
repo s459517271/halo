@@ -5,12 +5,10 @@ import static run.halo.app.theme.ThemeLocaleContextResolver.LANGUAGE_COOKIE_NAME
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
-import org.springframework.lang.NonNull;
 import org.springframework.security.web.server.util.matcher.AndServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.MediaTypeServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
@@ -25,11 +23,11 @@ import run.halo.app.theme.ThemeLocaleContextResolver;
 import run.halo.app.theme.UserLocaleRequestAttributeWriteFilter;
 
 /**
- * {@link UserLocaleRequestAttributeWriteFilter} is before {@link LocaleChangeWebFilter} to
- * obtain the locale.
+ * Writes the resolved language cookie for HTML requests after {@link UserLocaleRequestAttributeWriteFilter} and
+ * {@link AdditionalWebFilterChainProxy} (order {@code -101}) have populated request locale attributes.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+@Order(-99)
 public class LocaleChangeWebFilter implements WebFilter {
 
     private final ServerWebExchangeMatcher matcher;
@@ -44,31 +42,29 @@ public class LocaleChangeWebFilter implements WebFilter {
     }
 
     @Override
-    @NonNull
-    public Mono<Void> filter(ServerWebExchange exchange, @NonNull WebFilterChain chain) {
+    public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         return matcher.matches(exchange)
-            .filter(MatchResult::isMatch)
-            .doOnNext(result -> {
-                var localeContext = themeLocaleContextResolver.resolveLocaleContext(exchange);
-                var locale = localeContext.getLocale();
-                if (locale != null) {
-                    setLanguageCookieIfAbsent(exchange, locale);
-                }
-            })
-            .then(Mono.defer(() -> chain.filter(exchange)));
+                .filter(MatchResult::isMatch)
+                .doOnNext(result -> {
+                    var localeContext = themeLocaleContextResolver.resolveLocaleContext(exchange);
+                    var locale = localeContext.getLocale();
+                    if (locale != null) {
+                        setLanguageCookieIfAbsent(exchange, locale);
+                    }
+                })
+                .then(Mono.defer(() -> chain.filter(exchange)));
     }
 
     void setLanguageCookieIfAbsent(ServerWebExchange exchange, Locale locale) {
         var languageCookie = exchange.getRequest().getCookies().getFirst(LANGUAGE_COOKIE_NAME);
-        if (languageCookie != null
-            && Objects.equals(languageCookie.getValue(), locale.toLanguageTag())) {
+        if (languageCookie != null && Objects.equals(languageCookie.getValue(), locale.toLanguageTag())) {
             return;
         }
         var cookie = ResponseCookie.from(LANGUAGE_COOKIE_NAME, locale.toLanguageTag())
-            .path("/")
-            .secure("https".equalsIgnoreCase(exchange.getRequest().getURI().getScheme()))
-            .sameSite("Lax")
-            .build();
+                .path("/")
+                .secure("https".equalsIgnoreCase(exchange.getRequest().getURI().getScheme()))
+                .sameSite("Lax")
+                .build();
         exchange.getResponse().getCookies().set(LANGUAGE_COOKIE_NAME, cookie);
     }
 }

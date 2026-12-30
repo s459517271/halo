@@ -1,36 +1,43 @@
 <script lang="ts" setup>
-import LazyImage from "@/components/image/LazyImage.vue";
-import { isImage } from "@/utils/image";
-import { matchMediaTypes } from "@/utils/media-type";
-import type { Attachment, Group } from "@halo-dev/api-client";
+import type { Attachment } from "@halo-dev/api-client";
 import {
   IconArrowLeft,
   IconArrowRight,
   IconCheckboxCircle,
   IconCheckboxFill,
+  IconClose,
   IconEye,
   IconGrid,
   IconList,
   IconRefreshLine,
   IconUpload,
   VButton,
-  VCard,
   VEmpty,
   VEntityContainer,
+  VFilterBar,
+  VFilterDropdown,
+  VListToolbar,
   VLoading,
   VPagination,
+  VSegmentedControl,
   VSpace,
+  type SegmentedControlOption,
 } from "@halo-dev/components";
-import type { AttachmentLike } from "@halo-dev/console-shared";
+import type { AttachmentLike } from "@halo-dev/ui-shared";
 import { useLocalStorage } from "@vueuse/core";
-import { computed, ref, watch, watchEffect } from "vue";
+import { throttle } from "es-toolkit/compat";
+import { computed, markRaw, ref, watch, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
+import AttachmentGridListItem from "@/components/attachment/AttachmentGridListItem.vue";
+import { attachmentPolicyLabels } from "@/constants/labels";
+import { matchMediaTypes } from "@/utils/media-type";
 import { useAttachmentControl } from "../../composables/use-attachment";
 import { useFetchAttachmentPolicy } from "../../composables/use-attachment-policy";
 import AttachmentDetailModal from "../AttachmentDetailModal.vue";
-import AttachmentGroupList from "../AttachmentGroupList.vue";
-import AttachmentUploadModal from "../AttachmentUploadModal.vue";
+import AttachmentUploadArea from "../AttachmentUploadArea.vue";
 import AttachmentSelectorListItem from "./components/AttachmentSelectorListItem.vue";
+import GroupFilter from "./components/GroupFilter.vue";
+import PolicyFilter from "./components/PolicyFilter.vue";
 
 const { t } = useI18n();
 
@@ -42,7 +49,6 @@ const props = withDefaults(
     max?: number;
   }>(),
   {
-    selected: () => [],
     accepts: () => ["*/*"],
     min: undefined,
     max: undefined,
@@ -53,8 +59,6 @@ const emit = defineEmits<{
   (event: "update:selected", attachments: AttachmentLike[]): void;
   (event: "change-provider", providerId: string): void;
 }>();
-
-const { policies } = useFetchAttachmentPolicy();
 
 const keyword = ref("");
 const selectedGroup = ref();
@@ -74,7 +78,6 @@ const {
   handleSelect,
   handleSelectPrevious,
   handleSelectNext,
-  handleReset,
   isChecked,
   isFetching,
 } = useAttachmentControl({
@@ -89,20 +92,80 @@ const {
   keyword,
 });
 
+const { data: allPolicies } = useFetchAttachmentPolicy();
+
+const policies = computed(() => {
+  return allPolicies.value?.filter((policy) => {
+    return policy.metadata.labels?.[attachmentPolicyLabels.HIDDEN] !== "true";
+  });
+});
+
+const throttledFetchAttachments = throttle(handleFetchAttachments, 1000, {
+  leading: false,
+  trailing: true,
+});
+
 watch(
-  () => [selectedPolicy.value, selectedSort.value, keyword.value],
+  () => [
+    selectedPolicy.value,
+    selectedSort.value,
+    keyword.value,
+    selectedGroup.value,
+  ],
   () => {
     page.value = 1;
   }
 );
 
-const hasFilters = computed(() => {
-  return selectedPolicy.value || selectedSort.value;
-});
-
-function handleClearFilters() {
+function handleClearExternalFilters() {
   selectedPolicy.value = undefined;
+  selectedGroup.value = undefined;
+}
+
+const sortOptions = computed(() => [
+  {
+    label: t("core.attachment.filters.sort.items.create_time_desc"),
+    value: "metadata.creationTimestamp,desc",
+  },
+  {
+    label: t("core.attachment.filters.sort.items.create_time_asc"),
+    value: "metadata.creationTimestamp,asc",
+  },
+  {
+    label: t("core.attachment.filters.sort.items.display_name_desc"),
+    value: "spec.displayName,desc",
+  },
+  {
+    label: t("core.attachment.filters.sort.items.display_name_asc"),
+    value: "spec.displayName,asc",
+  },
+  {
+    label: t("core.attachment.filters.sort.items.size_desc"),
+    value: "spec.size,desc",
+  },
+  {
+    label: t("core.attachment.filters.sort.items.size_asc"),
+    value: "spec.size,asc",
+  },
+]);
+
+const hasActiveFilters = computed(
+  () =>
+    !!selectedPolicy.value ||
+    !!selectedGroup.value ||
+    !!selectedSort.value ||
+    !!keyword.value.trim()
+);
+
+const externalFilterCount = computed(
+  () => Number(!!selectedPolicy.value) + Number(!!selectedGroup.value)
+);
+
+function resetAllFilters() {
+  selectedPolicy.value = undefined;
+  selectedGroup.value = undefined;
   selectedSort.value = undefined;
+  keyword.value = "";
 }
 
 const uploadVisible = ref(false);
@@ -132,143 +195,158 @@ const isDisabled = (attachment: Attachment) => {
   return !isMatchMediaType;
 };
 
-function onUploadModalClose() {
-  handleFetchAttachments();
-  uploadVisible.value = false;
-}
-
 function onDetailModalClose() {
   selectedAttachment.value = undefined;
 }
 
-function onGroupSelect(group: Group) {
-  selectedGroup.value = group.metadata.name;
-  handleReset();
-}
-
 // View type
-const viewTypes = [
+const viewTypes = computed<SegmentedControlOption<string>[]>(() => [
   {
-    name: "list",
-    tooltip: t("core.attachment.filters.view_type.items.list"),
-    icon: IconList,
+    value: "list",
+    icon: markRaw(IconList),
+    ariaLabel: t("core.attachment.filters.view_type.items.list"),
   },
   {
-    name: "grid",
-    tooltip: t("core.attachment.filters.view_type.items.grid"),
-    icon: IconGrid,
+    value: "grid",
+    icon: markRaw(IconGrid),
+    ariaLabel: t("core.attachment.filters.view_type.items.grid"),
   },
-];
+]);
 
 const viewType = useLocalStorage("attachment-selector-view-type", "grid");
+
+function onUploadDone() {
+  handleFetchAttachments();
+  uploadVisible.value = false;
+}
+
+function onUploaded(attachment: Attachment) {
+  handleSelect(attachment);
+  page.value = 1;
+  throttledFetchAttachments();
+}
+
+function handleSelectAll() {
+  attachments.value?.forEach((attachment) => {
+    if (!isDisabled(attachment) && !isChecked(attachment)) {
+      handleSelect(attachment);
+    }
+  });
+}
+
+function handleDeselectAll() {
+  selectedAttachments.value.forEach((attachment) => {
+    handleSelect(attachment);
+  });
+}
+
+function handleToggleUploadView() {
+  if (uploadVisible.value) {
+    uploadVisible.value = false;
+    return;
+  }
+
+  if (!selectedPolicy.value) {
+    selectedPolicy.value = policies.value?.[0].metadata.name;
+  }
+
+  uploadVisible.value = true;
+}
 </script>
 <template>
-  <div class="mb-3 block w-full rounded bg-gray-50 px-3 py-2">
-    <div class="relative flex flex-col items-start sm:flex-row sm:items-center">
-      <div class="flex w-full flex-1 items-center sm:w-auto">
+  <div class="rounded-base bg-surface-subtle mb-3 block w-full px-3 py-2">
+    <VListToolbar :selectable="false">
+      <template #search>
         <SearchInput v-model="keyword" />
-      </div>
-      <div class="mt-4 flex sm:mt-0">
-        <VSpace spacing="lg">
-          <FilterCleanButton v-if="hasFilters" @click="handleClearFilters" />
+      </template>
+      <template #actions>
+        <VSpace spacing="sm">
+          <VFilterBar
+            :clear-label="$t('core.common.buttons.reset')"
+            :external-filter-count="externalFilterCount"
+            @clear="handleClearExternalFilters"
+          >
+            <VFilterDropdown
+              v-model="selectedSort"
+              :label="$t('core.common.filters.labels.sort')"
+              show-clear-option
+              :clear-label="t('core.common.filters.item_labels.default')"
+              :options="sortOptions"
+            />
+          </VFilterBar>
 
-          <FilterDropdown
-            v-model="selectedPolicy"
-            :label="$t('core.attachment.filters.storage_policy.label')"
-            :items="[
-              {
-                label: t('core.common.filters.item_labels.all'),
-              },
-              ...(policies?.map((policy) => {
-                return {
-                  label: policy.spec.displayName,
-                  value: policy.metadata.name,
-                };
-              }) || []),
-            ]"
+          <VSegmentedControl
+            v-model="viewType"
+            :aria-label="$t('core.attachment.filters.view_type.label')"
+            :options="viewTypes"
+            size="xs"
           />
 
-          <FilterDropdown
-            v-model="selectedSort"
-            :label="$t('core.common.filters.labels.sort')"
-            :items="[
-              {
-                label: t('core.common.filters.item_labels.default'),
-              },
-              {
-                label: t('core.attachment.filters.sort.items.create_time_desc'),
-                value: 'metadata.creationTimestamp,desc',
-              },
-              {
-                label: t('core.attachment.filters.sort.items.create_time_asc'),
-                value: 'metadata.creationTimestamp,asc',
-              },
-              {
-                label: t(
-                  'core.attachment.filters.sort.items.display_name_desc'
-                ),
-                value: 'spec.displayName,desc',
-              },
-              {
-                label: t('core.attachment.filters.sort.items.display_name_asc'),
-                value: 'spec.displayName,asc',
-              },
-              {
-                label: t('core.attachment.filters.sort.items.size_desc'),
-                value: 'spec.size,desc',
-              },
-              {
-                label: t('core.attachment.filters.sort.items.size_asc'),
-                value: 'spec.size,asc',
-              },
-            ]"
-          />
-
-          <div class="flex flex-row gap-2">
-            <div
-              v-for="(item, index) in viewTypes"
-              :key="index"
-              v-tooltip="`${item.tooltip}`"
-              :class="{
-                'bg-gray-200 font-bold text-black': viewType === item.name,
-              }"
-              class="cursor-pointer rounded p-1 hover:bg-gray-200"
-              @click="viewType = item.name"
-            >
-              <component :is="item.icon" class="h-4 w-4" />
-            </div>
-          </div>
-
-          <div class="flex flex-row gap-2">
-            <div
-              class="group cursor-pointer rounded p-1 hover:bg-gray-200"
-              @click="handleFetchAttachments()"
-            >
-              <IconRefreshLine
-                v-tooltip="$t('core.common.buttons.refresh')"
-                :class="{ 'animate-spin text-gray-900': isFetching }"
-                class="h-4 w-4 text-gray-600 group-hover:text-gray-900"
-              />
-            </div>
-          </div>
+          <VButton
+            :label="$t('core.common.buttons.refresh')"
+            variant="ghost"
+            size="sm"
+            @click="handleFetchAttachments()"
+          >
+            <template #icon>
+              <IconRefreshLine :class="{ 'animate-spin': isFetching }" />
+            </template>
+          </VButton>
         </VSpace>
-      </div>
-    </div>
+      </template>
+    </VListToolbar>
   </div>
 
-  <AttachmentGroupList readonly @select="onGroupSelect" />
+  <div class="space-y-4">
+    <PolicyFilter v-model="selectedPolicy" />
+    <GroupFilter v-model="selectedGroup" />
+  </div>
 
-  <HasPermission
-    v-if="attachments?.length"
-    :permissions="['system:attachments:manage']"
-  >
-    <div class="mb-5">
-      <VButton @click="uploadVisible = true">
-        <template #icon>
-          <IconUpload />
+  <HasPermission :permissions="['system:attachments:manage']">
+    <div class="my-5 space-y-3">
+      <VSpace>
+        <VButton @click="handleToggleUploadView">
+          <template #icon>
+            <IconUpload v-if="!uploadVisible" />
+            <IconClose v-else />
+          </template>
+          {{
+            uploadVisible
+              ? $t("core.common.buttons.cancel_upload")
+              : $t("core.common.buttons.upload")
+          }}
+        </VButton>
+        <template
+          v-if="(props.max === undefined || props.max > 1) && !uploadVisible"
+        >
+          <VButton
+            v-if="attachments?.length"
+            variant="ghost"
+            @click="handleSelectAll"
+          >
+            {{
+              $t("core.attachment.select_modal.operations.select_page.button")
+            }}
+          </VButton>
+          <VButton
+            v-if="selectedAttachments.length"
+            variant="ghost"
+            @click="handleDeselectAll"
+          >
+            {{ $t("core.attachment.select_modal.operations.deselect.button") }}
+          </VButton>
         </template>
-        {{ $t("core.common.buttons.upload") }}
-      </VButton>
+      </VSpace>
+
+      <Transition v-if="uploadVisible" appear name="fade">
+        <AttachmentUploadArea
+          :policy-name="selectedPolicy"
+          :group-name="selectedGroup"
+          height="450px"
+          @done="onUploadDone"
+          @uploaded="onUploaded"
+        />
+      </Transition>
     </div>
   </HasPermission>
 
@@ -276,19 +354,32 @@ const viewType = useLocalStorage("attachment-selector-view-type", "grid");
 
   <VEmpty
     v-else-if="!attachments?.length"
-    :message="$t('core.attachment.empty.message')"
-    :title="$t('core.attachment.empty.title')"
+    :message="
+      hasActiveFilters
+        ? $t('core.attachment.empty.filtered.message')
+        : $t('core.attachment.empty.message')
+    "
+    :title="
+      hasActiveFilters
+        ? $t('core.attachment.empty.filtered.title')
+        : $t('core.attachment.empty.title')
+    "
   >
     <template #actions>
-      <VSpace>
-        <VButton @click="handleFetchAttachments">
-          {{ $t("core.common.buttons.refresh") }}
+      <VSpace v-if="hasActiveFilters">
+        <VButton color="primary" @click="resetAllFilters">
+          {{ $t("core.attachment.empty.clear_filters") }}
         </VButton>
-        <VButton type="secondary" @click="uploadVisible = true">
+      </VSpace>
+      <VSpace v-else>
+        <VButton color="primary" @click="handleToggleUploadView">
           <template #icon>
             <IconUpload />
           </template>
           {{ $t("core.attachment.empty.actions.upload") }}
+        </VButton>
+        <VButton @click="handleFetchAttachments">
+          {{ $t("core.common.buttons.refresh") }}
         </VButton>
       </VSpace>
     </template>
@@ -297,86 +388,33 @@ const viewType = useLocalStorage("attachment-selector-view-type", "grid");
   <div v-else>
     <Transition v-if="viewType === 'grid'" appear name="fade">
       <div
-        class="mt-2 grid grid-cols-3 gap-x-2 gap-y-3 sm:grid-cols-3 md:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-10"
+        class="mt-2 grid grid-cols-3 gap-x-2 gap-y-3 sm:grid-cols-3 md:grid-cols-6! xl:grid-cols-8! 2xl:grid-cols-10!"
         role="list"
       >
-        <VCard
-          v-for="(attachment, index) in attachments"
-          :key="index"
-          :body-class="['!p-0']"
-          :class="{
-            'ring-1 ring-primary': isChecked(attachment),
-            'pointer-events-none !cursor-not-allowed opacity-50':
-              isDisabled(attachment),
-          }"
-          class="hover:shadow"
-          @click.stop="handleSelect(attachment)"
+        <AttachmentGridListItem
+          v-for="attachment in attachments"
+          :key="attachment.metadata.name"
+          :attachment="attachment"
+          :is-selected="isChecked(attachment)"
+          :is-disabled="isDisabled(attachment)"
+          @select="handleSelect(attachment)"
+          @click="handleSelect(attachment)"
         >
-          <div class="group relative bg-white">
-            <div
-              class="aspect-h-8 aspect-w-10 block h-full w-full cursor-pointer overflow-hidden bg-gray-100"
+          <template #actions>
+            <button
+              type="button"
+              :aria-label="$t('core.common.buttons.preview')"
+              class="hover:text-primary mt-1 mr-1 hidden h-6 w-6 cursor-pointer items-center justify-center rounded-sm p-0 text-white transition-all group-focus-within:flex! group-hover:flex! focus-visible:flex!"
+              @click.stop="handleOpenDetail(attachment)"
             >
-              <LazyImage
-                v-if="isImage(attachment.spec.mediaType)"
-                :key="attachment.metadata.name"
-                :alt="attachment.spec.displayName"
-                :src="
-                  attachment.status?.thumbnails?.S ||
-                  attachment.status?.permalink
-                "
-                classes="pointer-events-none object-cover group-hover:opacity-75 transform-gpu"
-              >
-                <template #loading>
-                  <div
-                    class="flex h-full items-center justify-center object-cover"
-                  >
-                    <span class="text-xs text-gray-400">
-                      {{ $t("core.common.status.loading") }}...
-                    </span>
-                  </div>
-                </template>
-                <template #error>
-                  <div
-                    class="flex h-full items-center justify-center object-cover"
-                  >
-                    <span class="text-xs text-red-400">
-                      {{ $t("core.common.status.loading_error") }}
-                    </span>
-                  </div>
-                </template>
-              </LazyImage>
-              <AttachmentFileTypeIcon
-                v-else
-                :file-name="attachment.spec.displayName"
-              />
-            </div>
-            <p
-              class="pointer-events-none block truncate px-2 py-1 text-center text-xs font-medium text-gray-700"
-            >
-              {{ attachment.spec.displayName }}
-            </p>
-
-            <div
-              :class="{ '!flex': isChecked(attachment) }"
-              class="absolute left-0 top-0 hidden h-1/3 w-full justify-end bg-gradient-to-b from-gray-300 to-transparent ease-in-out group-hover:flex"
-            >
-              <IconEye
-                class="mr-1 mt-1 hidden h-6 w-6 cursor-pointer text-white transition-all hover:text-primary group-hover:block"
-                @click.stop="handleOpenDetail(attachment)"
-              />
-              <IconCheckboxFill
-                :class="{
-                  '!text-primary': isChecked(attachment),
-                }"
-                class="mr-1 mt-1 h-6 w-6 cursor-pointer text-white transition-all hover:text-primary"
-              />
-            </div>
-          </div>
-        </VCard>
+              <IconEye aria-hidden="true" class="h-6 w-6" />
+            </button>
+          </template>
+        </AttachmentGridListItem>
       </div>
     </Transition>
     <Transition v-if="viewType === 'list'" appear name="fade">
-      <div class="overflow-hidden rounded-base border">
+      <div class="rounded-base overflow-hidden border">
         <VEntityContainer>
           <AttachmentSelectorListItem
             v-for="attachment in attachments"
@@ -390,6 +428,7 @@ const viewType = useLocalStorage("attachment-selector-view-type", "grid");
               <input
                 :checked="isChecked(attachment)"
                 :disabled="isDisabled(attachment)"
+                :aria-label="attachment.spec.displayName"
                 type="checkbox"
                 @click="handleSelect(attachment)"
               />
@@ -404,23 +443,10 @@ const viewType = useLocalStorage("attachment-selector-view-type", "grid");
     <VPagination
       v-model:page="page"
       v-model:size="size"
-      :page-label="$t('core.components.pagination.page_label')"
-      :size-label="$t('core.components.pagination.size_label')"
-      :total-label="
-        $t('core.components.pagination.total_label', { total: total })
-      "
       :total="total"
       :size-options="[60, 120, 200]"
     />
   </div>
-  <AttachmentUploadModal
-    v-if="uploadVisible"
-    :initial-group-name="
-      selectedGroup === 'ungrouped' ? undefined : selectedGroup
-    "
-    :initial-policy-name="selectedPolicy"
-    @close="onUploadModalClose"
-  />
   <AttachmentDetailModal
     v-if="selectedAttachment"
     :mount-to-body="true"
@@ -428,22 +454,53 @@ const viewType = useLocalStorage("attachment-selector-view-type", "grid");
     @close="onDetailModalClose"
   >
     <template #actions>
-      <span
+      <VButton
         v-if="isChecked(selectedAttachment)"
+        :label="$t('core.attachment.select_modal.operations.deselect.button')"
+        variant="ghost"
+        shape="circle"
+        size="sm"
         @click="handleSelect(selectedAttachment)"
       >
-        <IconCheckboxFill />
-      </span>
-      <span v-else @click="handleSelect(selectedAttachment)">
-        <IconCheckboxCircle />
-      </span>
+        <template #icon>
+          <IconCheckboxFill />
+        </template>
+      </VButton>
+      <VButton
+        v-else
+        :label="$t('core.common.buttons.select')"
+        variant="ghost"
+        shape="circle"
+        size="sm"
+        @click="handleSelect(selectedAttachment)"
+      >
+        <template #icon>
+          <IconCheckboxCircle />
+        </template>
+      </VButton>
 
-      <span @click="handleSelectPrevious">
-        <IconArrowLeft />
-      </span>
-      <span @click="handleSelectNext">
-        <IconArrowRight />
-      </span>
+      <VButton
+        :label="$t('core.common.buttons.previous')"
+        variant="ghost"
+        shape="circle"
+        size="sm"
+        @click="handleSelectPrevious"
+      >
+        <template #icon>
+          <IconArrowLeft />
+        </template>
+      </VButton>
+      <VButton
+        :label="$t('core.common.buttons.next')"
+        variant="ghost"
+        shape="circle"
+        size="sm"
+        @click="handleSelectNext"
+      >
+        <template #icon>
+          <IconArrowRight />
+        </template>
+      </VButton>
     </template>
   </AttachmentDetailModal>
 </template>

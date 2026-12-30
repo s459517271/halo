@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import LazyImage from "@/components/image/LazyImage.vue";
 import type { Theme } from "@halo-dev/api-client";
 import {
   VDropdownItem,
@@ -7,7 +6,8 @@ import {
   VEntityField,
   VTag,
 } from "@halo-dev/components";
-import { toRefs } from "vue";
+import { UseImage } from "@vueuse/components";
+import { computed, toRefs } from "vue";
 import { useThemeLifeCycle } from "../../composables/use-theme";
 
 const props = withDefaults(
@@ -26,43 +26,47 @@ const emit = defineEmits<{
 
 const { theme } = toRefs(props);
 
-const { isActivated, handleActiveTheme } = useThemeLifeCycle(theme);
+const previewImage = computed(
+  () => theme.value.status?.screenshot || theme.value.spec.logo
+);
+
+const { isActivated, isActivationKnown, handleActiveTheme } =
+  useThemeLifeCycle(theme);
 </script>
 
 <template>
   <VEntity :is-selected="isSelected">
     <template #start>
-      <VEntityField>
+      <VEntityField v-if="previewImage">
         <template #description>
-          <div class="w-32">
+          <div class="w-20">
             <div
-              class="group aspect-h-3 aspect-w-4 block w-full overflow-hidden rounded border bg-gray-100"
+              class="group rounded-base bg-surface-muted relative block aspect-[4/3] w-full overflow-hidden border"
             >
-              <LazyImage
-                :key="theme.metadata.name"
-                :src="theme.spec.logo"
+              <UseImage
+                :src="previewImage"
                 :alt="theme.spec.displayName"
-                classes="pointer-events-none object-cover group-hover:opacity-75"
+                class="pointer-events-none absolute inset-0 size-full object-cover group-hover:opacity-75"
               >
                 <template #loading>
                   <div
-                    class="flex h-full items-center justify-center object-cover"
+                    class="absolute inset-0 flex items-center justify-center"
                   >
-                    <span class="text-xs text-gray-400">
+                    <span class="text-foreground-subtle text-xs">
                       {{ $t("core.common.status.loading") }}...
                     </span>
                   </div>
                 </template>
                 <template #error>
                   <div
-                    class="flex h-full items-center justify-center object-cover"
+                    class="absolute inset-0 flex items-center justify-center"
                   >
-                    <span class="text-xs text-red-400">
+                    <span class="text-danger-strong text-xs">
                       {{ $t("core.common.status.loading_error") }}
                     </span>
                   </div>
                 </template>
-              </LazyImage>
+              </UseImage>
             </div>
           </div>
         </template>
@@ -80,7 +84,10 @@ const { isActivated, handleActiveTheme } = useThemeLifeCycle(theme);
     </template>
 
     <template #dropdownItems>
-      <VDropdownItem v-if="!isActivated" @click="handleActiveTheme()">
+      <VDropdownItem
+        v-if="isActivationKnown && !isActivated"
+        @click="handleActiveTheme(true)"
+      >
         {{ $t("core.common.buttons.activate") }}
       </VDropdownItem>
       <VDropdownItem @click="emit('open-settings')">
